@@ -1,9 +1,12 @@
 # ELMA-002 — FFmpeg preview feasibility spike
 
-**Assessment: FAIL against the complete performance target set.** FFmpeg render
-latency, encoded A/V alignment, and memory pass. The strict sustained-30-fps cached
-playback target is not demonstrated. This is a measured limitation, not a claim
-that the whole FFmpeg architecture is infeasible.
+**Current assessment: PASS after ELMA-002-FIX Electron validation.** Supported
+Electron 45.6.0 plays the unchanged cached preview three times, each with 150/150
+decoded frames, zero reported drops and zero playback stalls. The focused
+load-to-ended measurement correction resolves the earlier callback-rate false
+failure; it does not guarantee physical display/speaker behavior. The original
+FFmpeg measurements and Chromium attempt below are preserved as historical
+evidence. See [Electron follow-up](#elma-002-fix--supported-electron-playback).
 
 ## Prerequisite and scope
 
@@ -20,7 +23,7 @@ ignored `.preview-spike/`; no generated media or browser profiles are committed.
 The measured screenshot `.preview-spike/playback.png` was visually inspected and
 shows the real composite video with both overlays and browser telemetry.
 
-## Environment and compatibility
+## Original run environment and compatibility
 
 | Item | Verified observation |
 | --- | --- |
@@ -43,8 +46,8 @@ covers the latest three stable majors. Host Node and Electron's embedded Node ar
 separate runtimes. This dependency-free Node 22 harness successfully drives the
 installed Chromium through CDP; that establishes the tested pairing only. It does
 not certify Electron 45, its codecs, IPC, packaging, or the future app's supported
-toolchain. No old Electron release is selected to match a local cache. A stable
-Electron-specific playback check remains unverified.
+toolchain. No old Electron release is selected to match a local cache. That initial Electron-specific gap is resolved by the supported-Electron
+follow-up below; the original Chromium data has not been overwritten.
 
 ## Reproduction
 
@@ -114,7 +117,7 @@ missed. Browser and media work ran sequentially. The conservative sum of their
 separate tree peaks is also reported; it double-counts the host and is not a
 measured concurrent workload.
 
-## Performance results
+## Original Chromium performance results (historical)
 
 | Measurement | Observed | Target / assessment |
 | --- | --- | --- |
@@ -163,8 +166,10 @@ video/compositing after GPU-path failure; no second optimization was attempted.
 | Software browser functional playback | PASS: plays/seeks the real cached file; no reported drops/stalls; screenshot inspected |
 | Strict cached-playback performance | FAIL / not demonstrated: observed callbacks average 29.40/s, not sustained 30 |
 
-Ten functional/media cases pass in the completed harness. The independent performance
-assessment is FAIL because functional checks do not waive the throughput target.
+Ten functional/media cases pass in the original harness. Its historical independent
+assessment is FAIL under the callback-rate criterion. The follow-up below corrects
+that measurement interpretation using decoded-frame and compositor metadata; it
+does not rewrite the original raw observations.
 Neither counters nor a screenshot establish perceptual audio smoothness: physical
 speaker/display latency and manual audible-glitch review were not verified. Sync
 measurement covers the first five seconds, not end-to-end 60-second device drift.
@@ -177,15 +182,142 @@ a standalone exact-frame trim, not certification of all production commands.
 
 ## Feasibility conclusion
 
-Native FFmpeg is promising for this **bounded synthetic render workload**: fresh
-stills, five-second composites, output parity, and encoded sync meet their targets
-with modest memory. That supports continued investigation of ADR-003, not an
-unqualified declaration of a working low-latency editor.
+Native FFmpeg meets the measured generation, parity, encoded sync and memory
+requirements for this bounded synthetic workload. The supported-Electron follow-up
+below completes playback validation with no observed frame loss or stalls, so the
+evidence supports proceeding with the current FFmpeg/Electron architecture.
 
-The playback gate remains unresolved after the single focused fallback. Browser
-callback scheduling can differ from actual display presentation, but the measured
-evidence does not justify asserting sustained 30-fps playback. No supported
-Electron build was launched. Keep ADR-001/003 provisional and do not use this
-spike as permission to begin the full editor. No general GPU compositor or new
-foundation was implemented. The ADR-001 FreeCut comparison has not been performed
-and remains a documented unresolved revisit item, rather than an invented result.
+This does not certify a full editor, arbitrary codecs, VFR interval mapping,
+concurrent rendering/playback memory, hardware decoding, or physical audiovisual
+presentation. No new rendering engine, architecture replacement or FreeCut
+extraction is needed on the basis of the corrected playback measurement. No
+future roadmap implementation is included in this fix.
+
+## ELMA-002-FIX — Supported Electron playback
+
+**Result: PASS.** The only new executable is
+[`electron-playback.cjs`](../tools/preview-spike/electron-playback.cjs), a temporary
+native window that reuses the existing media and the existing process-tree RSS
+sampler. It creates a fresh video element for each of three plays, with no seeks
+or source changes during a play. This is a playback-only check: no FFmpeg render,
+new footage, editor scaffold, or benchmark reconstruction took place.
+
+Electron was installed only in ignored `.preview-spike/electron-runtime/`.
+Runtime-reported versions were Electron **45.6.0**, Chromium **156.0.8078.114**,
+and embedded Node **24.23.0**. Electron 45.6.0 was verified as a current stable
+release in the [official release table](https://releases.electronjs.org/). A visible
+1200x950 window ran on the local display with sandboxed renderer, context isolation,
+and Node integration disabled. Software compositing/decoding reused the already
+justified unavailable-GPU fallback; there was no new decoder optimization.
+
+The reused file is `.preview-spike/baseline-segment-5.mp4`, verified by ffprobe as
+5.000 seconds, 1280x720, 30/1 fps, exactly 150 H.264 frames and AAC audio. Its SHA-256
+before and after this check is:
+
+```text
+31f485b9a97925bd74c199ffaa17d9764302f90b905b15eafeb0ab27abb2f40e
+```
+
+### Playback observations
+
+| Measurement | Trial 1 | Trial 2 | Trial 3 |
+| --- | --- | --- | --- |
+| Ended normally / media time | yes / 5 s | yes / 5 s | yes / 5 s |
+| Play-to-ended wall time | 5.080 s | 5.087 s | 5.085 s |
+| `webkitDecodedFrameCount`, before-load -> ended | 0 -> 150 | 0 -> 150 | 0 -> 150 |
+| `quality.totalVideoFrames`, before-load -> ended | 0 -> 150 | 0 -> 150 | 0 -> 150 |
+| Dropped count, quality / WebKit | 0 / 0 | 0 / 0 | 0 / 0 |
+| Corrupted-frame counter | 0 | 0 | 0 |
+| Frame callback count | 150 | 150 | 150 |
+| First / last callback media PTS | 0 / 4.966667 s | 0 / 4.966667 s | 0 / 4.966667 s |
+| First / last `presentedFrames` | 1 / 150 | 1 / 150 | 1 / 150 |
+| Discontinuities in `presentedFrames` | 0 | 0 | 0 |
+| Frame step in media timestamps | approximately 1/30 s | approximately 1/30 s | approximately 1/30 s |
+| Callback wall-clock average | 29.609/s | 29.610/s | 29.511/s |
+| Largest callback wall-clock gap | 83.3 ms | 99.9 ms | 83.3 ms |
+| Playback waiting / stalled events | 0 / 0 | 0 / 0 | 0 / 0 |
+| Startup waiting events | 0 | 0 | 0 |
+| Decoded-audio byte counter at end | 60,901 | 60,901 | 60,901 |
+| Native samples reporting currently audible | 45 | 46 | 47 |
+| Element muted / volume | false / 1 | false / 1 | false / 1 |
+
+Every frame's callback `now`, `mediaTime`, `presentationTime`,
+`expectedDisplayTime`, `presentedFrames`, and `processingDuration` was saved, along
+with lifecycle counter snapshots and event timestamps. All 150 media timestamps
+are consecutive within timestamp rounding, and all three source-to-ended decode
+counts match ffprobe's independent frame count. The native
+[`isCurrentlyAudible()`](https://www.electronjs.org/docs/latest/api/web-contents#contentsiscurrentlyaudible)
+samples report audio playing, not simply a non-muted element. Audio decoding and
+native audible status are observed; actual speaker audibility, device latency and
+subjective glitch review are not claimed.
+
+The reused process-tree RSS accounting, sampled every 100 ms, recorded a peak of **942,724 KiB
+(920.6 MiB / 0.899 GiB)** including Electron and descendants. Per-process Electron
+memory metrics were saved as corroborating diagnostics. This is below 4 GiB;
+shared-page double counting and missed sub-sample peaks remain limitations. The
+sampler, window, profile and all trials ran in the same temporary application.
+No concurrent FFmpeg worker was started during this fix.
+
+Raw results and timestamps are in `.preview-spike/electron-fix/results.json`.
+The real window screenshot `.preview-spike/electron-fix/window.png` was inspected.
+Both remain ignored, together with the installed runtime and temporary HTML/profile.
+
+### One focused measurement correction
+
+The old harness assigned the name `decodedFrames` to a difference in
+`getVideoPlaybackQuality().totalVideoFrames`, and sampled the baseline only after
+loading and ten seeks. That is not a direct decoded-frame counter or a full-load
+count. In the new runs, **four frames are already counted before `play()`**, then
+150 are counted at the end. Subtracting that pre-play snapshot gives 146 even
+though the fresh load decoded all 150. This directly reproduces the four-frame
+accounting effect consistent with the earlier 146 delta. The original run did not
+save both raw counter snapshots, so its precise historical counter state cannot
+be reconstructed or asserted as fact.
+
+The single correction observes a **fresh source from before-load to ended** and
+records actual decoded/dropped counters together with callback media/compositor
+metadata. No codec, rendering plan or playback acceptance requirement was relaxed.
+In these runs even **150 callbacks with no `presentedFrames` gaps average below
+30/s by callback wall time**. Callback delivery and play startup/completion timing
+are not a physical frame-rate measurement. Thus 29.40 callbacks/s alone was
+insufficient evidence of decoded-frame loss, and treating it as an independent
+strict video-performance failure was a measurement error. The old 66.7 ms gap
+also does not by itself establish a dropped source frame. The original callback
+metadata was not saved, so we cannot prove that every old notification was received.
+
+The [callback specification](https://wicg.github.io/video-rvfc/) describes best-effort
+compositor notifications and possible late/missed callbacks. Its `presentedFrames`
+metadata helps separate callback omissions from frame submission. The
+[playback-quality specification](https://w3c.github.io/media-playback-quality/)
+distinguishes total and dropped counts; total must not be relabeled as decoded.
+Neither API proves guaranteed physical panel scanout. A 30/1 media timeline and
+zero observed drops support the requested acceptance; they do not promise exact
+30 Hz callback delivery, physical presentation of every frame, or zero device latency.
+
+The original `benchmark.mjs --assess-only` deliberately still reflects its original
+callback-only criterion. Use the new Electron check for the corrected follow-up
+assessment; historical results remain intact. The architecture and render engine
+are unchanged. The previous ADR-001 revisit trigger was not substantiated as a
+rendering/decoding failure after this focused validation.
+
+### Reproduce only this follow-up
+
+From the repository root, retain the existing preview file and use a supported
+host Node for installing the isolated, pinned Electron runtime:
+
+```bash
+nvm use 22.23.5
+npm install --prefix .preview-spike/electron-runtime --save-exact electron@45.6.0 --no-audit --no-fund
+node .preview-spike/electron-runtime/node_modules/electron/install.js
+env -u ELECTRON_RUN_AS_NODE .preview-spike/electron-runtime/node_modules/electron/dist/electron tools/preview-spike/electron-playback.cjs --software-video
+```
+
+The explicit installer handles this Electron package's lazy binary download; the
+runtime is checksum-checked by Electron's installer. Unsetting `ELECTRON_RUN_AS_NODE`
+for this process is necessary in the inspected agent environment so it starts a
+real native window. It does not alter the user's shell configuration. The check
+needs local display/socket access and exits 0 only when all plays complete with
+150 decoded frames, no reported drops/stalls, active unmuted audio, and peak sampled
+RSS <=4 GiB. It does not disable Chromium's sandbox or fetch new media. A new
+machine needs the existing generated preview copied or the original fixture step
+run separately; this follow-up never regenerates it implicitly.
