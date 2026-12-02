@@ -49,3 +49,15 @@ Use local Ollama HTTP and schema-shaped output, then validate again in ELMA. No 
 ## ADR-008 — Distribution rights remain explicit release gates
 
 **Accepted.** System FFmpeg is a development dependency first. A later packaging step chooses and records exact redistributable binaries, configuration, source, notices, and codec availability. A separate process is not a blanket exemption from license obligations. Rendered motion media keeps Remotion out of the core runtime. Select ELMA's own license before public software distribution; do not infer one from GitHub visibility or upstream MIT licenses.
+
+## ELMA-002 evidence — feasibility remains provisional
+
+The [preview spike](PREVIEW_BENCHMARK.md) meets measured FFmpeg still/range latency,
+encoded A/V alignment, and memory targets on the inspected host. Default Chromium
+playback fails on the unavailable GPU path. One software-video fallback plays with
+zero reported dropped frames/stalls, but averages 29.40 frame callbacks/s and does
+not demonstrate the strict sustained-30-fps gate. The overall spike assessment is
+FAIL against the full target set. ADR-001/003 remain provisional pending that
+gate; this evidence does not authorize broad editor scaffolding, a new compositor,
+or an architecture replacement. No FreeCut extraction/comparison was performed;
+the ADR-001 revisit comparison remains unresolved if this blocker persists.

@@ -1,0 +1,3 @@
+# ELMA-002: reproducible generated media, browser profiles and measurement logs
+.preview-spike/
+node_modules/

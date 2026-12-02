@@ -1,0 +1,10 @@
+{
+  "name": "elma-preview-spike",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.23.5" },
+  "scripts": {
+    "benchmark": "node benchmark.mjs",
+    "test": "node --test render-plan.test.mjs"
+  }
+}
