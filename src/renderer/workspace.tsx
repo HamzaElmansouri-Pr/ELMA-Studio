@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import { MediaLibrary, AssetDetails } from './media-library.tsx';
+import type { ImportIssue } from '../shared/media.ts';
 import { defaultSettings, ProjectInputSchema } from '../shared/project.ts';
 import type { ProjectInput, ProjectSession } from '../shared/project.ts';
 import type { ProbeStatus, Result } from '../shared/ipc.ts';
@@ -64,6 +66,8 @@ function ProjectFields({ value, onChange }: { value: ProjectInput; onChange: (va
 export function Workspace() {
   const [session, setSession] = useState<ProjectSession | null>(null);
   const [draft, setDraft] = useState<ProjectInput>({ name: 'Untitled documentary', settings: structuredClone(defaultSettings) });
+  const [selectedAsset, setSelectedAsset] = useState<string | null>(null);
+  const [importIssues, setImportIssues] = useState<ImportIssue[]>([]);
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('Ready to create a project');
@@ -85,6 +89,7 @@ export function Workspace() {
   const effectiveUpper = Math.min(upper, maxUpper);
   function receive(value: ProjectSession | null) {
     setSession(value);
+    if (value?.sessionId !== session?.sessionId) { setSelectedAsset(null); setImportIssues([]); }
     if (value) setDraft({ name: value.project.name, settings: structuredClone(value.project.settings) });
   }
   async function action(operation: () => Promise<Result<ProjectSession | null>>, success: string) {
@@ -96,6 +101,17 @@ export function Workspace() {
       receive(result.value); setMessage(result.value.warning ?? (success === 'Project saved' && result.value.dirty ? 'Project has unsaved changes' : success));
       return true;
     } catch (error) { setError(error instanceof Error ? error.message : String(error)); return false; }
+    finally { setBusy(false); }
+  }
+  async function importMedia() {
+    if (!session || busy) return;
+    setBusy(true); setError(null); setImportIssues([]);
+    try {
+      const result = await window.elma.importMedia({ sessionId: session.sessionId, expectedRevision: session.project.revision });
+      if (!result.ok) throw Error(result.error.message);
+      setSession(result.value.session); setImportIssues(result.value.issues);
+      setMessage(`Imported ${result.value.imported} · ${result.value.duplicates} unchanged duplicates · ${result.value.issues.length} failed`);
+    } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
     finally { setBusy(false); }
   }
   async function detect() {
@@ -143,12 +159,10 @@ export function Workspace() {
       </div>
     </header>
     {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss error">×</button></div>}
+    {importIssues.length > 0 && <div className="import-issues" role="alert"><button aria-label="Dismiss import errors" onClick={() => setImportIssues([])}>×</button><strong>Some files could not be imported</strong><ul>{importIssues.map((issue, index) => <li key={index}>{issue.file.split('/').pop()}: {issue.message}</li>)}</ul></div>}
     <div className="workspace" ref={grid} style={{ '--left': `${effectiveLeft}px`, '--right': `${rightWidth}px`, '--upper': `${effectiveUpper}px` } as CSSProperties}>
       <aside className="panel library" aria-label="Media library">
-        <div className="panel-heading"><span><Icon kind="folder"/>Media library</span><span className="count">0</span></div>
-        <div className="section-label">PROJECT ASSETS</div>
-        <div className="empty-library"><div className="empty-icon"><Icon kind="folder" size={28}/></div><strong>Your story starts here</strong><p>Media import will be available in a later editing step.</p></div>
-        <div className="library-footer"><span className="tiny-dot"/>Original media stays local</div>
+        <MediaLibrary session={session} selected={selectedAsset} onSelect={setSelectedAsset} onImport={() => void importMedia()} busy={busy}/>
       </aside>
       <Separator label="Resize media library" direction="vertical" value={left} min={200} max={360} onChange={setLeft}/>
       <section className="panel preview" aria-label="Video preview">
@@ -159,7 +173,7 @@ export function Workspace() {
       <Separator label="Resize inspector" direction="vertical" value={rightStart} min={-80} max={40} onChange={setRightStart}/>
       <aside className="panel inspector" aria-label="Project inspector">
         <div className="panel-heading"><span><Icon kind="sliders"/>Inspector</span><span className="muted">PROJECT</span></div>
-        <div className="inspector-content">{project ? <form onSubmit={event => { event.preventDefault(); if (request) void action(() => window.elma.updateProject({ ...request, changes: draft }), 'Project settings updated'); }}>
+        <div className="inspector-content">{selectedAsset && project?.mediaAssets[selectedAsset] && <AssetDetails asset={project.mediaAssets[selectedAsset]}/>} {project ? <form onSubmit={event => { event.preventDefault(); if (request) void action(() => window.elma.updateProject({ ...request, changes: draft }), 'Project settings updated'); }}>
           <div className="section-label">PROJECT SETTINGS</div><fieldset disabled={busy}><ProjectFields value={draft} onChange={setDraft}/></fieldset>
           <button className="apply-button" type="submit" disabled={busy || !changed}>Apply settings</button>{changed && <button type="button" className="reset-settings" onClick={() => setDraft({ name: project.name, settings: structuredClone(project.settings) })} disabled={busy}>Reset unapplied settings</button>}
           <dl className="metadata"><dt>Project ID</dt><dd className="mono">{project.id}</dd><dt>Revision</dt><dd>{project.revision}</dd><dt>File</dt><dd>{session?.filePath ?? 'Not saved yet'}</dd></dl>

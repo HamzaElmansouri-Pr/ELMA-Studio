@@ -1,8 +1,12 @@
+import type { ImportIssue } from './media.ts';
 import type { ProjectInput, ProjectSession, RevisionRequest } from './project.ts';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } };
 export interface ProbeStatus { available: boolean; version: string | null; detail: string }
+export interface ImportResult { session: ProjectSession; imported: number; duplicates: number; issues: ImportIssue[] }
 export interface DesktopApi {
+  importMedia(request: RevisionRequest): Promise<Result<ImportResult>>;
+  thumbnail(request: { sessionId: string; assetId: string }): Promise<Result<string | null>>;
   current(): Promise<Result<ProjectSession | null>>;
   newProject(input: ProjectInput): Promise<Result<ProjectSession | null>>;
   openProject(): Promise<Result<ProjectSession | null>>;
@@ -12,6 +16,6 @@ export interface DesktopApi {
   detectFfprobe(): Promise<Result<ProbeStatus>>;
 }
 export const channels = {
-  setDraftDirty: 'project:draft', current: 'project:current', newProject: 'project:new', openProject: 'project:open',
+  importMedia: 'media:import', thumbnail: 'media:thumbnail', setDraftDirty: 'project:draft', current: 'project:current', newProject: 'project:new', openProject: 'project:open',
   updateProject: 'project:update', saveProject: 'project:save', detectFfprobe: 'environment:ffprobe',
 } as const;

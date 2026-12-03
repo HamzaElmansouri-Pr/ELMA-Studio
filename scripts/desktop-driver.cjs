@@ -7,7 +7,7 @@ mkdirSync(output, { recursive: true });
 app.setPath('userData', join(output, 'profile'));
 const file = join(output, 'roundtrip.elma.json');
 dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
-dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+dialog.showOpenDialog = async (_, options) => ({ canceled: false, filePaths: options.title === 'Import media' ? ['video.mp4', 'audio.wav', 'image.png'].map(name => join(output, 'media', name)) : [file] });
 dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 app.on('browser-window-created', (_, win) => {
@@ -29,14 +29,24 @@ app.on('browser-window-created', (_, win) => {
         await js(`(() => { const e = document.querySelector('[role="dialog"] input[name="projectName"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, 'Desktop roundtrip'); e.dispatchEvent(new Event('input', {bubbles:true})); const s = document.querySelector('[role="dialog"] select'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, '30000/1001'); s.dispatchEvent(new Event('change', {bubbles:true})); })()`);
         await js(`document.querySelector('[role="dialog"]').requestSubmit()`);
         await wait(`!document.querySelector('[role="dialog"]') && document.querySelector('.document-title').textContent.includes('Desktop roundtrip')`);
+        await click('＋ Import Media');
+        await wait(`document.querySelectorAll('.asset-row').length === 3 && !document.querySelector('.import-button').disabled`);
+        await click('＋ Import Media');
+        await wait(`document.querySelector('.statusbar').textContent.includes('3 unchanged duplicates')`);
         await click('Save project');
         await wait(`document.querySelector('.statusbar').textContent.includes('Project saved')`);
       } else {
         await click('Open');
         await wait(`document.querySelector('.document-title').textContent.includes('Desktop roundtrip')`);
       }
+      await wait(`document.querySelectorAll('.asset-row').length === 3`);
+      await wait(`Array.from(document.querySelectorAll('.asset-thumbnail img')).some(image => image.complete && image.naturalWidth > 0)`);
+      await js(`document.querySelector('.asset-row').click()`);
+      await wait(`document.querySelector('[aria-label="Selected asset details"]').textContent.includes('Stream 0')`);
+      if (phase === 'reopen') check(await js(`Array.from(document.querySelectorAll('.asset-warning')).some(e => e.textContent === 'missing')`), 'Missing source UI');
       const result = await js(`window.elma.current()`);
       check(result.ok, 'IPC current');
+      check(Object.keys(result.value.project.mediaAssets).length === 3, 'Asset persistence');
       const disk = JSON.parse(readFileSync(file, 'utf8'));
       check(disk.id === result.value.project.id && disk.name === 'Desktop roundtrip' && disk.settings.fps.denominator === 1001, 'Identity/settings persistence');
       for (const [label, dx, dy] of [['Resize media library', 40, 0], ['Resize inspector', -30, 0], ['Resize timeline', 0, 45]]) {
@@ -53,7 +63,7 @@ app.on('browser-window-created', (_, win) => {
       check(await js(`document.querySelector('.statusbar').getBoundingClientRect().bottom <= innerHeight + 1 && document.querySelector('.timeline').getBoundingClientRect().bottom <= document.querySelector('.statusbar').getBoundingClientRect().top + 1`), 'Minimum window layout');
       win.setSize(...fullSize); await pause(150);
       writeFileSync(join(output, 'workspace.png'), (await win.webContents.capturePage()).toPNG());
-      writeFileSync(join(output, phase + '.json'), JSON.stringify({ pass: true, electron: process.versions.electron, projectId: disk.id, fps: disk.settings.fps, probe: probe.value, checks: ['production renderer', 'sandboxed preload IPC', phase === 'create' ? 'create and save via UI' : 'open after process restart', 'three pointer resize handles', 'minimum window size', 'FFprobe'] }, null, 2));
+      writeFileSync(join(output, phase + '.json'), JSON.stringify({ pass: true, electron: process.versions.electron, projectId: disk.id, fps: disk.settings.fps, probe: probe.value, checks: ['production renderer', 'sandboxed preload IPC', phase === 'create' ? 'create and save via UI' : 'open after process restart', 'real video/audio/image import', 'duplicate detection', 'metadata selection', 'thumbnail decoding', 'asset save/reopen', 'three pointer resize handles', 'minimum window size', 'FFprobe'] }, null, 2));
       console.log('DESKTOP PASS:', phase); app.exit(0);
     } catch (error) { console.error(error); console.error(await js('document.body.innerText')); writeFileSync(join(output, 'failure.png'), (await win.webContents.capturePage()).toPNG()); app.exit(1); }
   });

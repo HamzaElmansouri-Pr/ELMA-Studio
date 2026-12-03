@@ -3,6 +3,8 @@ import type { DesktopApi } from '../shared/ipc.ts';
 import { channels } from '../shared/ipc.ts';
 
 const api: DesktopApi = {
+  importMedia: request => ipcRenderer.invoke(channels.importMedia, request),
+  thumbnail: request => ipcRenderer.invoke(channels.thumbnail, request),
   setDraftDirty: dirty => ipcRenderer.invoke(channels.setDraftDirty, dirty),
   current: () => ipcRenderer.invoke(channels.current),
   newProject: input => ipcRenderer.invoke(channels.newProject, input),

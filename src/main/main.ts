@@ -2,6 +2,9 @@ import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
 import type { IpcMainInvokeEvent } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { z } from 'zod';
+import { ThumbnailCache } from './thumbnails.ts';
+import { RevisionSchema } from '../shared/project.ts';
 import { ProjectService } from './projects.ts';
 import { detectFfprobe } from './probe.ts';
 import { channels } from '../shared/ipc.ts';
@@ -68,6 +71,22 @@ async function createWindow() {
     if (result.canceled || !result.filePaths[0]) return null;
     const opened = await projects.open(result.filePaths[0]); draftDirty = false; return opened;
   });
+  const thumbnails = new ThumbnailCache(join(app.getPath('userData'), 'cache', 'thumbnails'));
+  register(channels.importMedia, async value => {
+    const request = RevisionSchema.parse(value);
+    return projects.importMedia(request, async () => {
+      const result = await dialog.showOpenDialog(window, { title: 'Import media', properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'Media', extensions: ['mp4', 'mov', 'webm', 'mkv', 'wav', 'mp3', 'm4a', 'flac', 'png', 'jpg', 'jpeg', 'webp'] }, { name: 'All files', extensions: ['*'] }] });
+      return result.canceled ? [] : result.filePaths;
+    });
+  });
+  register(channels.thumbnail, async value => {
+    const request = z.strictObject({ sessionId: z.uuid(), assetId: z.uuid() }).parse(value);
+    const state = projects.current();
+    if (state?.sessionId !== request.sessionId || !state.project.mediaAssets[request.assetId])
+      throw new ProjectError('STALE_ASSET', 'This asset is no longer in the open project.');
+    return thumbnails.get(request.sessionId, state.project.mediaAssets[request.assetId]);
+  }, false);
   register(channels.updateProject, value => projects.update(value));
   register(channels.saveProject, value => projects.save(value, async () => {
     const result = await dialog.showSaveDialog(window, { title: 'Save ELMA project', defaultPath: 'project.elma.json', filters: [{ name: 'ELMA project', extensions: ['json'] }] });

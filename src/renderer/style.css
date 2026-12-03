@@ -615,3 +615,22 @@ fieldset {
     font-size:11px;
   }
 }
+/* Local media library */
+.library-tools { padding: 12px; }
+.library-tools .section-label { padding: 15px 0 0; }
+.import-button { width: 100%; }
+.asset-list { flex: 1; overflow: auto; min-height: 0; }
+.asset-row { display: flex; align-items: flex-start; text-align: left; width: calc(100% - 16px); margin: 0 8px 8px; padding: 8px; gap: 9px; }
+.asset-row.selected { border-color: #cbb07b; background: #2a2924; }
+.asset-thumbnail { display: grid; place-items: center; width: 65px; height: 48px; flex-shrink: 0; background: #111317; color: #aab3c1; font-size: 23px; overflow: hidden; }
+.asset-thumbnail img { max-width: 100%; max-height: 100%; }
+.asset-summary { min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 10px; color: #99a3b2; }
+.asset-summary strong { color: #e2e6ed; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.asset-kind { font-size: 9px; letter-spacing: 1px; color: #cbb07b; }
+.asset-warning { color: #e5b77c; }
+.asset-details { border-bottom: 1px solid #343942; padding-bottom: 14px; margin-bottom: 18px; overflow-wrap: anywhere; }
+.asset-details h3 { font-size: 13px; }
+.asset-details .metadata { margin-top: 8px; padding-top: 8px; }
+.import-issues { background: #352a20; color: #f0c58e; padding: 10px 22px; max-height: 120px; overflow: auto; flex-shrink: 0; }
+.import-issues button { float: right; }
+.import-issues ul { margin: 6px 0; padding-left: 20px; }

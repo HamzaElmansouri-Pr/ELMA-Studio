@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MediaAssetSchema } from './media.ts';
 
 export class ProjectError extends Error {
   code: string;
@@ -15,17 +16,18 @@ export const SettingsSchema = z.strictObject({
 }).refine(s => s.fps.numerator / s.fps.denominator >= 1 && s.fps.numerator / s.fps.denominator <= 120,
   'Frame rate must be between 1 and 120 fps');
 
-// ELMA-003 can safely round-trip only an empty editing document. Reject content
-// from future editing features rather than silently stripping it on save.
+// Timeline editing remains outside the supported document subset.
 const emptyMap = z.record(z.string(), z.never());
 const TimelineSchema = z.strictObject({ id: uuid, name,
   trackIds: z.array(uuid).length(0), tracks: emptyMap, clips: emptyMap });
 export const ProjectSchema = z.strictObject({
   schemaVersion: z.literal(1), id: uuid, name, revision: integer,
   createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(), settings: SettingsSchema,
-  mediaAssets: emptyMap, timelines: z.record(uuid, TimelineSchema), activeTimelineId: uuid,
+  mediaAssets: z.record(uuid, MediaAssetSchema), timelines: z.record(uuid, TimelineSchema), activeTimelineId: uuid,
   scenes: emptyMap, animations: emptyMap,
 }).superRefine((project, ctx) => {
+  for (const [key, asset] of Object.entries(project.mediaAssets)) if (key !== asset.id)
+    ctx.addIssue({ code: 'custom', message: 'Asset map key must match its ID' });
   const entries = Object.entries(project.timelines);
   if (entries.length !== 1 || !project.timelines[project.activeTimelineId])
     ctx.addIssue({ code: 'custom', message: 'Exactly one active timeline is required' });

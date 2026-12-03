@@ -46,6 +46,8 @@ export class ProjectRepository {
       (project.revision === previous.project.revision && JSON.stringify(previous.project) !== JSON.stringify(project))))
       throw new ProjectError('STALE_REVISION', 'An older or conflicting project revision cannot replace this file.');
     const text = JSON.stringify(project, null, 2) + '\n';
+    if (Buffer.byteLength(text, 'utf8') > 4 * 1024 * 1024)
+      throw new ProjectError('PROJECT_TOO_LARGE', 'Project exceeds the 4 MiB document limit. The previous file was preserved.');
     const temporary = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
     const backupTemporary = temporary + '.backup';
     try {
