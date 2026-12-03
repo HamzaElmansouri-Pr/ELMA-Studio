@@ -1,17 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { ProjectRepository } from './persistence.ts';
 import { ProjectInputSchema, RevisionSchema, UpdateSchema, parseProject, ProjectError } from '../shared/project.ts';
+import { CommandSchema, planCommand } from '../domain/commands.ts';
+import { z } from 'zod';
+import type { Timeline } from '../shared/timeline.ts';
 import { probeMedia, refreshAsset } from './media.ts';
 import type { ImportIssue } from '../shared/media.ts';
 import type { ProjectSession } from '../shared/project.ts';
 
 export class ProjectService {
-  private state: ProjectSession | null = null;
+  private state: Omit<ProjectSession, 'history'> | null = null;
+  private undo: { before: Record<string, Timeline>; after: Record<string, Timeline>; bytes: number }[] = [];
+  private redo: typeof this.undo = [];
   private fingerprint: string | null = null;
   private pending: Promise<unknown> = Promise.resolve();
   private repository: ProjectRepository;
   constructor(repository = new ProjectRepository()) { this.repository = repository; }
-  current() { return structuredClone(this.state); }
+  current(): ProjectSession | null { return this.state ? structuredClone({ ...this.state, history: { undo: this.undo.length, redo: this.redo.length } }) : null; }
   private queue<T>(action: () => Promise<T> | T): Promise<T> {
     const task = this.pending.then(action); this.pending = task.catch(() => undefined); return task;
   }
@@ -28,6 +33,7 @@ export class ProjectService {
         createdAt: now, updatedAt: now, settings: input.settings, mediaAssets: {},
         timelines: { [timelineId]: { id: timelineId, name: 'Main timeline', trackIds: [], tracks: {}, clips: {} } },
         activeTimelineId: timelineId, scenes: {}, animations: {} });
+      this.undo = []; this.redo = [];
       this.fingerprint = null;
       this.state = { sessionId: randomUUID(), project, filePath: null, savedRevision: null, dirty: true, warning: null };
       return this.current()!;
@@ -36,6 +42,7 @@ export class ProjectService {
   open(file: string) {
     return this.queue(async () => {
       const result = await this.repository.load(file);
+      this.undo = []; this.redo = [];
       this.fingerprint = result.fingerprint;
       this.state = { sessionId: randomUUID(), project: result.project, filePath: file,
         savedRevision: result.project.revision, dirty: false, warning: null };
@@ -76,15 +83,52 @@ export class ProjectService {
       if (JSON.stringify(mediaAssets) !== JSON.stringify(state.project.mediaAssets)) {
         const updatedAt = new Date(Math.max(Date.now(), Date.parse(state.project.updatedAt) + 1)).toISOString();
         state.project = parseProject({ ...state.project, mediaAssets, revision: state.project.revision + 1, updatedAt });
-        state.dirty = true; state.warning = null;
+        state.dirty = true; state.warning = null; this.redo = [];
       }
       return { session: this.current()!, imported, duplicates, issues };
     });
+  }
+  edit(value: unknown) {
+    return this.queue(() => {
+      const input = z.strictObject({ sessionId: z.uuid(), command: CommandSchema }).parse(value);
+      const state = this.checked({ sessionId: input.sessionId, expectedRevision: input.command.expectedRevision });
+      const planned = planCommand(state.project, input.command);
+      const before = structuredClone(state.project.timelines), after = structuredClone(planned.timelines);
+      if (JSON.stringify(before) === JSON.stringify(after)) return this.current()!;
+      const bytes = Buffer.byteLength(JSON.stringify([before, after]));
+      if (bytes > 32 * 1024 * 1024) throw new ProjectError('HISTORY_LIMIT', 'Edit exceeds the history memory budget.');
+      this.commitTimelines(after);
+      this.undo.push({ before, after, bytes }); this.redo = [];
+      while (this.undo.length > 100 || this.undo.reduce((sum, entry) => sum + entry.bytes, 0) > 32 * 1024 * 1024) this.undo.shift();
+      return this.current()!;
+    });
+  }
+  history(value: unknown, direction: 'undo' | 'redo') {
+    return this.queue(() => {
+      this.checked(value);
+      const from = direction === 'undo' ? this.undo : this.redo, to = direction === 'undo' ? this.redo : this.undo;
+      const entry = from.at(-1);
+      if (!entry) throw new ProjectError('EMPTY_HISTORY', `Nothing to ${direction}.`);
+      // History deliberately restores track locks as part of the original action.
+      this.commitTimelines(direction === 'undo' ? entry.before : entry.after);
+      from.pop(); to.push(entry);
+      return this.current()!;
+    });
+  }
+  private commitTimelines(timelines: Record<string, Timeline>) {
+    const state = this.state!;
+    state.project = parseProject({ ...state.project, timelines: structuredClone(timelines), revision: state.project.revision + 1,
+      updatedAt: new Date(Math.max(Date.now(), Date.parse(state.project.updatedAt) + 1)).toISOString() });
+    state.dirty = true; state.warning = null;
   }
   update(value: unknown) {
     return this.queue(() => {
       const input = UpdateSchema.parse(value);
       const state = this.checked({ sessionId: input.sessionId, expectedRevision: input.expectedRevision });
+      const settingsChanged = JSON.stringify(input.changes.settings) !== JSON.stringify(state.project.settings);
+      if (settingsChanged && Object.values(state.project.timelines).some(t => Object.keys(t.clips).length))
+        throw new ProjectError('SETTINGS_LOCKED', 'Project format is fixed while clips exist. Remove clips before changing settings.');
+      if (settingsChanged) { this.undo = []; this.redo = []; }
       const updatedAt = new Date(Math.max(Date.now(), Date.parse(state.project.updatedAt) + 1)).toISOString();
       state.project = parseProject({ ...state.project, ...input.changes,
         revision: state.project.revision + 1, updatedAt });

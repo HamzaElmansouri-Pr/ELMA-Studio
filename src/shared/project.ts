@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TimelineSchema, timelineIssues } from './timeline.ts';
 import { MediaAssetSchema } from './media.ts';
 
 export class ProjectError extends Error {
@@ -16,10 +17,7 @@ export const SettingsSchema = z.strictObject({
 }).refine(s => s.fps.numerator / s.fps.denominator >= 1 && s.fps.numerator / s.fps.denominator <= 120,
   'Frame rate must be between 1 and 120 fps');
 
-// Timeline editing remains outside the supported document subset.
 const emptyMap = z.record(z.string(), z.never());
-const TimelineSchema = z.strictObject({ id: uuid, name,
-  trackIds: z.array(uuid).length(0), tracks: emptyMap, clips: emptyMap });
 export const ProjectSchema = z.strictObject({
   schemaVersion: z.literal(1), id: uuid, name, revision: integer,
   createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(), settings: SettingsSchema,
@@ -28,6 +26,7 @@ export const ProjectSchema = z.strictObject({
 }).superRefine((project, ctx) => {
   for (const [key, asset] of Object.entries(project.mediaAssets)) if (key !== asset.id)
     ctx.addIssue({ code: 'custom', message: 'Asset map key must match its ID' });
+  for (const message of timelineIssues(project)) ctx.addIssue({ code: 'custom', message });
   const entries = Object.entries(project.timelines);
   if (entries.length !== 1 || !project.timelines[project.activeTimelineId])
     ctx.addIssue({ code: 'custom', message: 'Exactly one active timeline is required' });
@@ -65,4 +64,5 @@ export interface ProjectSession {
   savedRevision: number | null;
   dirty: boolean;
   warning: string | null;
+  history: { undo: number; redo: number };
 }

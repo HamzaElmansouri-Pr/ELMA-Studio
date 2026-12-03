@@ -1,0 +1,42 @@
+import { z } from 'zod';
+import { TimeSchema, add, aligned, canonical, compare, zero } from './time.ts';
+import type { Fps } from './time.ts';
+import type { MediaAsset } from './media.ts';
+const uuid = z.uuid();
+export const TrackSchema = z.strictObject({ id: uuid, name: z.string().min(1).max(160), kind: z.enum(['video', 'audio']), locked: z.boolean(), enabled: z.boolean(), gainDb: z.literal(0) });
+export const ClipSchema = z.strictObject({ id: uuid, trackId: uuid, label: z.string().min(1).max(255), enabled: z.boolean(), linkGroupId: uuid.optional(),
+  start: TimeSchema, sourceIn: TimeSchema, duration: TimeSchema,
+  source: z.strictObject({ kind: z.literal('media'), assetId: uuid, streamIndex: z.number().int().nonnegative() }) });
+export const TimelineSchema = z.strictObject({ id: uuid, name: z.string().min(1).max(160), trackIds: z.array(uuid).max(2), tracks: z.record(uuid, TrackSchema), clips: z.record(uuid, ClipSchema) });
+export type Clip = z.infer<typeof ClipSchema>;
+export type Timeline = z.infer<typeof TimelineSchema>;
+export type Track = z.infer<typeof TrackSchema>;
+export function timelineIssues(project: { settings: { fps: Fps; sampleRate: number }; mediaAssets: Record<string, MediaAsset>; timelines: Record<string, Timeline> }): string[] {
+  const issues: string[] = [];
+  for (const timeline of Object.values(project.timelines)) {
+    const tracks = Object.values(timeline.tracks), clips = Object.values(timeline.clips);
+    if (tracks.length !== timeline.trackIds.length || new Set(timeline.trackIds).size !== tracks.length || timeline.trackIds.some(id => !timeline.tracks[id])) issues.push('Track order must reference every track exactly once');
+    if (tracks.length && (tracks.length !== 2 || tracks.filter(t => t.kind === 'video').length !== 1 || tracks.filter(t => t.kind === 'audio').length !== 1)) issues.push('Exactly one video and one audio track are supported');
+    for (const [id, track] of Object.entries(timeline.tracks)) if (id !== track.id) issues.push('Track key differs from ID');
+    const groups = new Map<string, Clip[]>();
+    for (const [id, clip] of Object.entries(timeline.clips)) {
+      if (id !== clip.id) issues.push('Clip key differs from ID');
+      const track = timeline.tracks[clip.trackId], asset = project.mediaAssets[clip.source.assetId];
+      const stream = asset?.streams.find(s => s.index === clip.source.streamIndex);
+      if (!track || !asset || !stream || stream.attachedPicture || track.kind !== stream.kind) { issues.push('Clip references an absent or incompatible track, asset or stream'); continue; }
+      if (clip.linkGroupId) groups.set(clip.linkGroupId, [...(groups.get(clip.linkGroupId) ?? []), clip]);
+      const onGrid = (t: typeof clip.start) => aligned(t, project.settings.fps) || (track.kind === 'audio' && !clip.linkGroupId && aligned(t, { numerator: project.settings.sampleRate, denominator: 1 }));
+      if ([clip.start, clip.sourceIn, clip.duration].some(t => !canonical(t) || !onGrid(t)) || compare(clip.start, zero) < 0 || compare(clip.sourceIn, zero) < 0 || compare(clip.duration, zero) <= 0)
+        issues.push('Clip times must be normalized, nonnegative, positive in duration and aligned to the frame/sample grid');
+      const bound = stream.duration ?? asset.duration;
+      if (asset.kind !== 'image' && (!bound || compare(add(clip.sourceIn, clip.duration), bound) > 0)) issues.push('Clip exceeds its source stream duration');
+    }
+    for (const group of groups.values()) if (group.length !== 2 || new Set(group.map(c => c.trackId)).size !== 2 ||
+      new Set(group.map(c => c.source.assetId)).size !== 1 || group.some(c => compare(c.start, group[0].start) || compare(c.sourceIn, group[0].sourceIn) || compare(c.duration, group[0].duration))) issues.push('Linked A/V clips must have matching times and source identity');
+    for (const track of tracks) {
+      const ordered = clips.filter(c => c.trackId === track.id && c.enabled).sort((a, b) => compare(a.start, b.start));
+      for (let i = 1; i < ordered.length; i++) if (compare(add(ordered[i - 1].start, ordered[i - 1].duration), ordered[i].start) > 0) issues.push('Enabled clips cannot overlap on the same track');
+    }
+  }
+  return issues;
+}

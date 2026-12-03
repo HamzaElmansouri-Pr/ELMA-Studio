@@ -87,6 +87,9 @@ async function createWindow() {
       throw new ProjectError('STALE_ASSET', 'This asset is no longer in the open project.');
     return thumbnails.get(request.sessionId, state.project.mediaAssets[request.assetId]);
   }, false);
+  register(channels.edit, value => projects.edit(value));
+  register(channels.undo, value => projects.history(value, 'undo'));
+  register(channels.redo, value => projects.history(value, 'redo'));
   register(channels.updateProject, value => projects.update(value));
   register(channels.saveProject, value => projects.save(value, async () => {
     const result = await dialog.showSaveDialog(window, { title: 'Save ELMA project', defaultPath: 'project.elma.json', filters: [{ name: 'ELMA project', extensions: ['json'] }] });

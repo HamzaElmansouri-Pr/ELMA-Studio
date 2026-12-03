@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import { TimelineWorkspace, ClipDetails } from './timeline.tsx';
+import type { Operation } from '../domain/commands.ts';
 import { MediaLibrary, AssetDetails } from './media-library.tsx';
 import type { ImportIssue } from '../shared/media.ts';
 import { defaultSettings, ProjectInputSchema } from '../shared/project.ts';
@@ -43,15 +45,15 @@ function Separator({ label, direction, value, min, max, onChange }: {
     }}><span /></div>;
 }
 
-function ProjectFields({ value, onChange }: { value: ProjectInput; onChange: (value: ProjectInput) => void }) {
+function ProjectFields({ value, onChange, formatLocked = false }: { value: ProjectInput; onChange: (value: ProjectInput) => void; formatLocked?: boolean }) {
   const settings = value.settings;
   return <div className="project-fields">
     <label>Project name<input name="projectName" value={value.name} maxLength={160} required onChange={e => onChange({ ...value, name: e.target.value })}/></label>
     <div className="field-row">
-      <label>Width<input name="width" type="number" min="16" max="16384" required value={settings.width} onChange={e => onChange({ ...value, settings: { ...settings, width: Number(e.target.value) } })}/></label>
-      <label>Height<input name="height" type="number" min="16" max="16384" required value={settings.height} onChange={e => onChange({ ...value, settings: { ...settings, height: Number(e.target.value) } })}/></label>
+      <label>Width<input name="width" disabled={formatLocked} type="number" min="16" max="16384" required value={settings.width} onChange={e => onChange({ ...value, settings: { ...settings, width: Number(e.target.value) } })}/></label>
+      <label>Height<input name="height" disabled={formatLocked} type="number" min="16" max="16384" required value={settings.height} onChange={e => onChange({ ...value, settings: { ...settings, height: Number(e.target.value) } })}/></label>
     </div>
-    <label>Frame rate<select name="fps" value={`${settings.fps.numerator}/${settings.fps.denominator}`} onChange={e => {
+    <label>Frame rate<select name="fps" disabled={formatLocked} value={`${settings.fps.numerator}/${settings.fps.denominator}`} onChange={e => {
       const [numerator, denominator] = e.target.value.split('/').map(Number);
       onChange({ ...value, settings: { ...settings, fps: { numerator, denominator } } });
     }}>
@@ -66,6 +68,8 @@ function ProjectFields({ value, onChange }: { value: ProjectInput; onChange: (va
 export function Workspace() {
   const [session, setSession] = useState<ProjectSession | null>(null);
   const [draft, setDraft] = useState<ProjectInput>({ name: 'Untitled documentary', settings: structuredClone(defaultSettings) });
+  const [selectedClip, setSelectedClip] = useState<string | null>(null);
+  const [playhead, setPlayhead] = useState(0);
   const [selectedAsset, setSelectedAsset] = useState<string | null>(null);
   const [importIssues, setImportIssues] = useState<ImportIssue[]>([]);
   const [creating, setCreating] = useState(false);
@@ -89,7 +93,7 @@ export function Workspace() {
   const effectiveUpper = Math.min(upper, maxUpper);
   function receive(value: ProjectSession | null) {
     setSession(value);
-    if (value?.sessionId !== session?.sessionId) { setSelectedAsset(null); setImportIssues([]); }
+    if (value?.sessionId !== session?.sessionId) { setSelectedAsset(null); setSelectedClip(null); setPlayhead(0); setImportIssues([]); }
     if (value) setDraft({ name: value.project.name, settings: structuredClone(value.project.settings) });
   }
   async function action(operation: () => Promise<Result<ProjectSession | null>>, success: string) {
@@ -111,6 +115,27 @@ export function Workspace() {
       if (!result.ok) throw Error(result.error.message);
       setSession(result.value.session); setImportIssues(result.value.issues);
       setMessage(`Imported ${result.value.imported} · ${result.value.duplicates} unchanged duplicates · ${result.value.issues.length} failed`);
+    } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+    finally { setBusy(false); }
+  }
+  async function edit(operation: Operation) {
+    if (!session || busy) return false;
+    setBusy(true); setError(null);
+    try {
+      const result = await window.elma.edit({ sessionId: session.sessionId, command: { id: crypto.randomUUID(), projectId: session.project.id,
+        expectedRevision: session.project.revision, origin: 'ui', intent: operation.type, operation } });
+      if (!result.ok) throw Error(result.error.message);
+      setSession(result.value); setMessage('Timeline updated'); return true;
+    } catch (error) { setError(error instanceof Error ? error.message : String(error)); return false; }
+    finally { setBusy(false); }
+  }
+  async function history(direction: 'undo' | 'redo') {
+    if (!session || busy) return;
+    setBusy(true); setError(null);
+    try {
+      const result = await window.elma[direction]({ sessionId: session.sessionId, expectedRevision: session.project.revision });
+      if (!result.ok) throw Error(result.error.message);
+      setSession(result.value); setMessage(direction === 'undo' ? 'Edit undone' : 'Edit redone');
     } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
     finally { setBusy(false); }
   }
@@ -162,19 +187,19 @@ export function Workspace() {
     {importIssues.length > 0 && <div className="import-issues" role="alert"><button aria-label="Dismiss import errors" onClick={() => setImportIssues([])}>×</button><strong>Some files could not be imported</strong><ul>{importIssues.map((issue, index) => <li key={index}>{issue.file.split('/').pop()}: {issue.message}</li>)}</ul></div>}
     <div className="workspace" ref={grid} style={{ '--left': `${effectiveLeft}px`, '--right': `${rightWidth}px`, '--upper': `${effectiveUpper}px` } as CSSProperties}>
       <aside className="panel library" aria-label="Media library">
-        <MediaLibrary session={session} selected={selectedAsset} onSelect={setSelectedAsset} onImport={() => void importMedia()} busy={busy}/>
+        <MediaLibrary session={session} selected={selectedAsset} onSelect={id => { setSelectedAsset(id); setSelectedClip(null); }} onImport={() => void importMedia()} busy={busy}/>
       </aside>
       <Separator label="Resize media library" direction="vertical" value={left} min={200} max={360} onChange={setLeft}/>
       <section className="panel preview" aria-label="Video preview">
         <div className="panel-heading"><span><Icon kind="video"/>Preview</span><span className="muted">{project ? `${project.settings.width} × ${project.settings.height}` : 'No sequence'}</span></div>
-        <div className="preview-area"><div className="preview-screen"><div className="preview-empty"><Icon kind="video" size={36}/><strong>{project ? 'An empty canvas' : 'A new perspective awaits'}</strong><p>{project ? 'Your project is ready. Editing and playback arrive in a later step.' : 'Create or open a project to begin.'}</p></div></div></div>
+        <div className="preview-area"><div className="preview-screen"><div className="preview-empty"><Icon kind="video" size={36}/><strong>{project ? 'An empty canvas' : 'A new perspective awaits'}</strong><p>{project ? 'Arrange your clips on the timeline below. Video playback is not available in this step.' : 'Create or open a project to begin.'}</p></div></div></div>
         <div className="preview-caption"><span>{project ? 'Main timeline' : 'Project workspace'}</span><span>{project ? `${project.settings.fps.numerator}/${project.settings.fps.denominator} fps · SDR` : 'Local-first documentary production'}</span></div>
       </section>
       <Separator label="Resize inspector" direction="vertical" value={rightStart} min={-80} max={40} onChange={setRightStart}/>
       <aside className="panel inspector" aria-label="Project inspector">
         <div className="panel-heading"><span><Icon kind="sliders"/>Inspector</span><span className="muted">PROJECT</span></div>
-        <div className="inspector-content">{selectedAsset && project?.mediaAssets[selectedAsset] && <AssetDetails asset={project.mediaAssets[selectedAsset]}/>} {project ? <form onSubmit={event => { event.preventDefault(); if (request) void action(() => window.elma.updateProject({ ...request, changes: draft }), 'Project settings updated'); }}>
-          <div className="section-label">PROJECT SETTINGS</div><fieldset disabled={busy}><ProjectFields value={draft} onChange={setDraft}/></fieldset>
+        <div className="inspector-content">{selectedClip && project?.timelines[project.activeTimelineId].clips[selectedClip] && <ClipDetails clip={project.timelines[project.activeTimelineId].clips[selectedClip]}/>}{selectedAsset && project?.mediaAssets[selectedAsset] && <AssetDetails asset={project.mediaAssets[selectedAsset]}/>} {project ? <form onSubmit={event => { event.preventDefault(); if (request) void action(() => window.elma.updateProject({ ...request, changes: draft }), 'Project settings updated'); }}>
+          <div className="section-label">PROJECT SETTINGS</div><fieldset disabled={busy}><ProjectFields value={draft} onChange={setDraft} formatLocked={Boolean(project && Object.keys(project.timelines[project.activeTimelineId].clips).length)}/>{project && Object.keys(project.timelines[project.activeTimelineId].clips).length > 0 && <p className="setting-note">Project format is fixed while clips exist.</p>}</fieldset>
           <button className="apply-button" type="submit" disabled={busy || !changed}>Apply settings</button>{changed && <button type="button" className="reset-settings" onClick={() => setDraft({ name: project.name, settings: structuredClone(project.settings) })} disabled={busy}>Reset unapplied settings</button>}
           <dl className="metadata"><dt>Project ID</dt><dd className="mono">{project.id}</dd><dt>Revision</dt><dd>{project.revision}</dd><dt>File</dt><dd>{session?.filePath ?? 'Not saved yet'}</dd></dl>
         </form> : <div className="inspector-placeholder"><Icon kind="sliders" size={26}/><p>Create a project to set its format and frame rate.</p></div>}
@@ -183,8 +208,7 @@ export function Workspace() {
       </aside>
       <div className="timeline-divider"><Separator label="Resize timeline" direction="horizontal" value={effectiveUpper} min={300} max={maxUpper} onChange={setUpper}/></div>
       <section className="panel timeline" aria-label="Timeline workspace">
-        <div className="panel-heading"><span><Icon kind="timeline"/>Timeline</span><span className="timeline-tab">{project ? 'Main timeline' : 'No project'}</span><span className="muted">0 TRACKS</span></div>
-        <div className="timeline-empty"><div className="timeline-lines" aria-hidden="true"/><div><Icon kind="timeline" size={26}/><strong>{project ? 'A clean timeline for your next story' : 'Build a place for your story'}</strong><p>{project ? 'Timeline editing is not available in this project shell.' : 'New and open projects appear here.'}</p>{!project && <button onClick={() => setCreating(true)}><Icon kind="plus"/>Create project</button>}</div></div>
+        <TimelineWorkspace key={session?.sessionId ?? 'none'} session={session} busy={busy} selected={selectedClip} onSelect={id => { setSelectedClip(id); setSelectedAsset(null); }} playhead={playhead} onSeek={setPlayhead} onEdit={edit} onHistory={direction => void history(direction)}/>
       </section>
     </div>
     <footer className="statusbar"><span><span className="tiny-dot good"/>{busy ? 'Working…' : message}</span><span>{project ? `Schema 1 · revision ${project.revision} · ${dirty ? 'Unsaved changes' : 'Saved'}` : 'Electron · local workspace'}<span className="status-separator">|</span>ELMA 0.3</span></footer>

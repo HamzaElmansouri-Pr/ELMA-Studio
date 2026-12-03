@@ -2,7 +2,7 @@
 
 A Linux-first, local-first video editor for technical documentaries.
 
-**ELMA-004A:** Electron + React + TypeScript desktop workspace with real local media import, an asset library and versioned JSON project persistence. New, Open, Save and project settings work. Playback, timeline editing and export remain later steps.
+**ELMA-004B:** Electron + React + TypeScript desktop workspace with local media import, a persistent editable video/audio timeline and versioned JSON projects. Playback and export remain later steps.
 
 ## Linux Mint installation
 
@@ -41,7 +41,7 @@ npm start -- --software-video
 npm run test:desktop
 ```
 
-`npm test` generates tiny real fixtures under a temporary directory and checks all requested media formats, metadata, duplicate handling, missing/unsupported sources, source hashes/mtime, thumbnails and save/reopen. It also checks schema validation, failed/interrupted atomic saves, stale revisions and asynchronous FFprobe detection. Desktop verification launches two real production Electron processes, creates/imports/saves through the UI, verifies duplicates, thumbnails and selected asset details, reopens after restart with one deliberately missing fixture, drags all three panel separators, checks minimum window sizing and exercises the sandboxed preload bridge. Only the test process supplies deterministic file chooser answers. Results and screenshot are ignored under `.desktop-test/`; native file-picker interaction still merits manual testing on other desktops.
+`npm test` generates tiny real fixtures under a temporary directory and checks all requested media formats, metadata, duplicate handling, missing/unsupported sources, source hashes/mtime, thumbnails and save/reopen. It also checks timeline insertion, linked edits, locks, overlaps, source ranges, rational timing, undo/redo, schema validation, failed/interrupted saves and stale revisions. Desktop verification launches two real production Electron processes, creates/imports/saves through the UI, verifies native Chromium asset drag/drop, linked pointer move/trim, seek/split/delete, track-lock rejection and button/keyboard undo/redo, then reopens the edited timeline after restart with one deliberately missing fixture, drags all three panel separators, checks minimum window sizing and exercises the sandboxed preload bridge. Only the test process supplies deterministic file chooser answers. Results and screenshot are ignored under `.desktop-test/`; native file-picker interaction still merits manual testing on other desktops.
 
 ## Local media library
 
@@ -53,11 +53,23 @@ Sources are referenced by canonical external paths and never copied, moved or re
 
 Import probes run sequentially with a 10-second timeout, bounded output and a limit of 100 selections per batch. Visible video/image rows request a single 160×90-bounded JPEG asynchronously. One thumbnail worker uses a disposable 20 MiB cache under Electron's user-data `cache/thumbnails` folder, keyed by session and asset identity. This is not a reusable render cache. Audio has a type indicator; thumbnail failure leaves metadata usable. Source metadata and locators persist; thumbnail bytes do not enter project JSON or Git.
 
+## Timeline editing
+
+Drag an available video/image asset onto **Video 1**, or an audio-only asset onto **Audio 1**. Video with sound inserts separate linked video/audio clips. A still image starts with a five-second duration rounded down to whole project frames; finite sources use their known stream duration, rounded down to whole frames. Sources too short for a full frame or with unknown finite duration require inspection before insertion. No media is copied or rewritten.
+
+Click a clip to select it and inspect its exact start, source in-point and duration. Drag its body to move; drag either edge to trim. Pointer previews are temporary and one release applies one validated command. Click the ruler or an empty lane to seek the playhead. Use **Split** (S), **Delete** (Delete/Backspace), **Undo** (Ctrl+Z), **Redo** (Ctrl+Shift+Z or Ctrl+Y) and **Unlink**. Trim handles also accept left/right arrows in one-frame increments. Text fields keep their normal keyboard behavior. Zoom controls and the horizontal scrollbar expose more timeline detail; neither changes stored timing.
+
+Move, trim, split and delete include the full linked A/V group. Unlink is explicit and undoable. Splitting creates a new link group for the right half. Every affected track must be unlocked; disabling a track is separate from locking it and does not prevent edits. Same-track enabled clips cannot overlap, including a linked insertion that would collide on the partner audio track. Source bounds and exact frame/sample grids are checked before any mutation. Settings are fixed while clips exist; project name remains editable.
+
+The React-independent command planner consumes typed, validated envelopes and returns a validated cloned snapshot. Electron checks session/project/revision and commits the complete action atomically in memory. Seconds persist as normalized integer-string rationals; BigInt arithmetic preserves 30000/1001 boundaries. UI pixels and seconds labels are presentation only. Audio-only commands may use project-frame or sample boundaries; linked A/V uses the video frame grid.
+
+Undo/redo restores timeline snapshots while preserving current media assets and project metadata. Revisions always increase, including history actions; redo retains original IDs. History is session-local, limited to 100 actions and a 32 MiB serialized-snapshot budget (not an exact process-RAM claim), and is reset on New/Open or format changes. New edits/imports clear redo. Use Save to persist the timeline through the existing atomic save/backup service. Unsaved edits remain dirty after save failure; no auto-save is added. The playhead, selection, zoom and undo history are not project content. Preview remains unavailable; moving the playhead does not decode video.
+
 ## Projects and recovery
 
 Create a project with a name, dimensions and rational frame rate, then choose a local `.elma.json` file when saving. Open preserves project ID, name, revision and settings. Apply settings updates the in-memory revision; Save also applies any pending settings. Unsaved changes trigger a discard confirmation on New, Open and window close. Cancelling Save keeps the project dirty.
 
-Schema 1 now supports MediaAsset records alongside one empty timeline. Existing empty ELMA-003 projects remain compatible. Track, clip, scene and animation maps remain empty; populated editing documents, unknown fields and newer schemas are rejected without rewriting the file. Settings initially use 48 kHz stereo and SDR BT.709. Documents are limited to 4 MiB for this shell.
+Schema 1 supports MediaAsset records and one timeline with a video track and an audio track. Existing ELMA-003/004A projects with empty timelines remain compatible; tracks are allocated on the first timeline action. Scenes, animations, effects and additional tracks remain unsupported. Invalid references, overlaps, source ranges, unknown fields and newer schemas are rejected without rewriting the file. Settings initially use 48 kHz stereo and SDR BT.709. Documents are limited to 4 MiB for this shell.
 
 The main process validates all mutations and owns the revision and write queue. Saves use a flushed sibling temporary file and atomic rename, plus directory fsync. Before replacing an existing valid project, its exact previous bytes are saved as `<project-file>.bak`. Failed pre-commit writes preserve the previous file and leave changes dirty. A crash may leave an unused hidden temporary file; Open uses only the chosen project file. A backup can be opened explicitly for recovery. Stale session/revision requests and detected external changes are rejected. Cross-process writes from unrelated tools are not a supported collaboration mechanism; a final external-write race cannot be made an atomic compare-and-swap with ordinary filesystem rename. Unsaved changes do not survive process termination.
 

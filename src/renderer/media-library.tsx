@@ -1,3 +1,4 @@
+import { assetDragType } from './timeline.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { MediaAsset, Rational } from '../shared/media.ts';
 import type { ProjectSession } from '../shared/project.ts';
@@ -36,7 +37,7 @@ export function MediaLibrary({ session, selected, onSelect, onImport, busy }: {
     <div className="asset-list" aria-label="Imported assets">
       {assets.map(asset => {
         const video = asset.streams.find(s => s.kind === 'video' && !s.attachedPicture), audio = asset.streams.find(s => s.kind === 'audio');
-        return <button key={asset.id} className={`asset-row ${selected === asset.id ? 'selected' : ''}`} onClick={() => onSelect(asset.id)} aria-pressed={selected === asset.id} title={asset.label}>
+        return <button key={asset.id} className={`asset-row ${selected === asset.id ? 'selected' : ''}`} onClick={() => onSelect(asset.id)} aria-pressed={selected === asset.id} title={asset.label} draggable={!busy && asset.availability.status === 'online'} onDragStart={event => { event.dataTransfer.setData(assetDragType, JSON.stringify({ sessionId: session!.sessionId, assetId: asset.id })); event.dataTransfer.effectAllowed = 'copy'; }}>
           <AssetThumbnail asset={asset} sessionId={session!.sessionId}/>
           <span className="asset-summary"><strong>{asset.label}</strong><span className="asset-kind">{asset.kind.toUpperCase()}</span>
             <span>{asset.kind === 'audio' ? `${audio?.sampleRate ?? '?'} Hz · ${audio?.channels ?? '?'} ch` : `${video?.width ?? '?'} × ${video?.height ?? '?'}`}</span>

@@ -33,6 +33,7 @@ app.on('browser-window-created', (_, win) => {
         await wait(`document.querySelectorAll('.asset-row').length === 3 && !document.querySelector('.import-button').disabled`);
         await click('＋ Import Media');
         await wait(`document.querySelector('.statusbar').textContent.includes('3 unchanged duplicates')`);
+        await require('./timeline-ui-check.cjs')(win, { js, wait, click, check, pause });
         await click('Save project');
         await wait(`document.querySelector('.statusbar').textContent.includes('Project saved')`);
       } else {
@@ -47,6 +48,7 @@ app.on('browser-window-created', (_, win) => {
       const result = await js(`window.elma.current()`);
       check(result.ok, 'IPC current');
       check(Object.keys(result.value.project.mediaAssets).length === 3, 'Asset persistence');
+      check(Object.keys(result.value.project.timelines[result.value.project.activeTimelineId].clips).length === 2, 'Edited timeline persisted');
       const disk = JSON.parse(readFileSync(file, 'utf8'));
       check(disk.id === result.value.project.id && disk.name === 'Desktop roundtrip' && disk.settings.fps.denominator === 1001, 'Identity/settings persistence');
       for (const [label, dx, dy] of [['Resize media library', 40, 0], ['Resize inspector', -30, 0], ['Resize timeline', 0, 45]]) {
@@ -62,8 +64,15 @@ app.on('browser-window-created', (_, win) => {
       const fullSize = win.getSize(); win.setSize(1000, 720); await pause(150);
       check(await js(`document.querySelector('.statusbar').getBoundingClientRect().bottom <= innerHeight + 1 && document.querySelector('.timeline').getBoundingClientRect().bottom <= document.querySelector('.statusbar').getBoundingClientRect().top + 1`), 'Minimum window layout');
       win.setSize(...fullSize); await pause(150);
+      if (phase === 'reopen') { for (let i=0;i<3;i++) await js(`document.querySelector('[aria-label="Zoom in"]').click()`); await pause(100); }
+      // Clip selection uses pointer input; click alone is not the gesture handler.
+      const clipBox = await js(`(() => { const b=document.querySelector('[data-track-kind="video"] .timeline-clip').getBoundingClientRect(); return {x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2)}; })()`);
+      win.webContents.sendInputEvent({type:'mouseDown',...clipBox,button:'left',clickCount:1});
+      win.webContents.sendInputEvent({type:'mouseUp',...clipBox,button:'left',clickCount:1});
+      await wait(`!!document.querySelector('[aria-label="Selected clip properties"]')`);
+      await pause(150); // Let Chromium paint the selected clip before capturePage.
       writeFileSync(join(output, 'workspace.png'), (await win.webContents.capturePage()).toPNG());
-      writeFileSync(join(output, phase + '.json'), JSON.stringify({ pass: true, electron: process.versions.electron, projectId: disk.id, fps: disk.settings.fps, probe: probe.value, checks: ['production renderer', 'sandboxed preload IPC', phase === 'create' ? 'create and save via UI' : 'open after process restart', 'real video/audio/image import', 'duplicate detection', 'metadata selection', 'thumbnail decoding', 'asset save/reopen', 'three pointer resize handles', 'minimum window size', 'FFprobe'] }, null, 2));
+      writeFileSync(join(output, phase + '.json'), JSON.stringify({ pass: true, electron: process.versions.electron, projectId: disk.id, fps: disk.settings.fps, probe: probe.value, checks: ['production renderer', 'sandboxed preload IPC', phase === 'create' ? 'create and save via UI' : 'open after process restart', 'real video/audio/image import', 'duplicate detection', 'metadata selection', 'thumbnail decoding', 'asset and timeline save/reopen', 'native asset drag/drop', 'pointer move and trims', 'linked track-lock rejection', 'split/delete', 'undo/redo buttons and shortcuts', 'three pointer resize handles', 'minimum window size', 'FFprobe'] }, null, 2));
       console.log('DESKTOP PASS:', phase); app.exit(0);
     } catch (error) { console.error(error); console.error(await js('document.body.innerText')); writeFileSync(join(output, 'failure.png'), (await win.webContents.capturePage()).toPNG()); app.exit(1); }
   });
