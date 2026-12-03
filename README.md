@@ -2,7 +2,7 @@
 
 A Linux-first, local-first video editor for technical documentaries.
 
-**ELMA-004B:** Electron + React + TypeScript desktop workspace with local media import, a persistent editable video/audio timeline and versioned JSON projects. Playback and export remain later steps.
+**ELMA-004C1:** local media import, persistent timeline editing, exact paused-frame preview and real video/audio playback through FFmpeg-generated caches. Final export remains a later step.
 
 ## Linux Mint installation
 
@@ -20,7 +20,7 @@ node node_modules/electron/install.js
 npm run dev
 ```
 
-The explicit Electron installer downloads the pinned desktop binary if npm deferred it. Installation requires network access; project operations work offline. FFprobe is required for media import; FFmpeg is required for video/image thumbnails. Their binaries come from the system `ffmpeg` package. FFprobe availability is reported asynchronously in the inspector.
+The explicit Electron installer downloads the pinned desktop binary if npm deferred it. Installation requires network access; project operations work offline. FFprobe is required for media import; FFmpeg is required for thumbnails and timeline preview. Linux Mint coreutils supplies `sha256sum` for asynchronous source hashing. Their binaries come from the system `ffmpeg` package. FFprobe availability is reported asynchronously in the inspector.
 
 If the local GPU path is unavailable, launch with software video:
 
@@ -39,9 +39,10 @@ npm run build
 npm start -- --software-video
 # Requires a working desktop display, after building:
 npm run test:desktop
+npm run test:preview-desktop
 ```
 
-`npm test` generates tiny real fixtures under a temporary directory and checks all requested media formats, metadata, duplicate handling, missing/unsupported sources, source hashes/mtime, thumbnails and save/reopen. It also checks timeline insertion, linked edits, locks, overlaps, source ranges, rational timing, undo/redo, schema validation, failed/interrupted saves and stale revisions. Desktop verification launches two real production Electron processes, creates/imports/saves through the UI, verifies native Chromium asset drag/drop, linked pointer move/trim, seek/split/delete, track-lock rejection and button/keyboard undo/redo, then reopens the edited timeline after restart with one deliberately missing fixture, drags all three panel separators, checks minimum window sizing and exercises the sandboxed preload bridge. Only the test process supplies deterministic file chooser answers. Results and screenshot are ignored under `.desktop-test/`; native file-picker interaction still merits manual testing on other desktops.
+`npm test` generates tiny real fixtures under a temporary directory and checks all requested media formats, metadata, duplicate handling, missing/unsupported sources, source hashes/mtime, thumbnails and save/reopen. It also checks exact preview frames, VFR timestamps, source offsets, gaps/silence, linked-audio gain, still/segment parity, A/V sync, cancellation and bounded caching, plus timeline insertion, linked edits, locks, overlaps, source ranges, rational timing, undo/redo, schema validation, failed/interrupted saves and stale revisions. Desktop verification launches two real production Electron processes, creates/imports/saves through the UI, verifies native Chromium asset drag/drop, linked pointer move/trim, seek/split/delete, track-lock rejection and button/keyboard undo/redo, then reopens the edited timeline after restart with one deliberately missing fixture, drags all three panel separators, checks minimum window sizing and exercises the sandboxed preload bridge. Only the test process supplies deterministic file chooser answers. Results and screenshot are ignored under `.desktop-test/`; native file-picker interaction still merits manual testing on other desktops.
 
 ## Local media library
 
@@ -63,7 +64,19 @@ Move, trim, split and delete include the full linked A/V group. Unlink is explic
 
 The React-independent command planner consumes typed, validated envelopes and returns a validated cloned snapshot. Electron checks session/project/revision and commits the complete action atomically in memory. Seconds persist as normalized integer-string rationals; BigInt arithmetic preserves 30000/1001 boundaries. UI pixels and seconds labels are presentation only. Audio-only commands may use project-frame or sample boundaries; linked A/V uses the video frame grid.
 
-Undo/redo restores timeline snapshots while preserving current media assets and project metadata. Revisions always increase, including history actions; redo retains original IDs. History is session-local, limited to 100 actions and a 32 MiB serialized-snapshot budget (not an exact process-RAM claim), and is reset on New/Open or format changes. New edits/imports clear redo. Use Save to persist the timeline through the existing atomic save/backup service. Unsaved edits remain dirty after save failure; no auto-save is added. The playhead, selection, zoom and undo history are not project content. Preview remains unavailable; moving the playhead does not decode video.
+Undo/redo restores timeline snapshots while preserving current media assets and project metadata. Revisions always increase, including history actions; redo retains original IDs. History is session-local, limited to 100 actions and a 32 MiB serialized-snapshot budget (not an exact process-RAM claim), and is reset on New/Open or format changes. New edits/imports clear redo. Use Save to persist the timeline through the existing atomic save/backup service. Unsaved edits remain dirty after save failure; no auto-save is added. The playhead, selection, zoom and undo history are not project content. Moving the playhead requests a debounced exact frame; Play requests a completed cached playback segment.
+
+## Timeline preview
+
+Seek with the timeline ruler to request an exact paused frame. Click **Play** to render/load up to five seconds, then play the completed video and audio together in Chromium. **Pause** returns to an exact frame at the current playhead. Seeking or editing during playback stops the current segment. Loading indicators distinguish generation from playback; the time display shows timeline position and duration.
+
+Playback continues through the next segment after it is rendered/loaded, with an explicit pause at every boundary. This is not seamless or instant playback, even from cache. At 30000/1001 fps a five-second window rounds to 150 whole frames (5.005 seconds); the final segment is shortened. Paused frames come from FFmpeg, not Chromium's approximate media seek. Playback uses the original source timestamps, source in-points and explicit audio clips, so linked sound is not mixed twice. Video gaps are black and audio gaps are silent; disabled tracks produce no media while timeline extent stays stable.
+
+Preview fits the project aspect into a 1280×720 SDR bounding box with even dimensions and letterboxing, preserves source rotation/SAR, converts to limited-range BT.709 matrix output, and rejects HDR. Untagged SDR retains the basic FFmpeg conversion assumptions; this is not a calibrated color-management workflow. No export or additional compositor is implemented.
+
+One asynchronous preview worker handles generation. Newer requests cancel obsolete work and remove partial files; session/revision/sequence checks protect publication in both processes. A restricted `elma-preview:` protocol streams only published cache tokens and supports byte ranges. The renderer cannot request arbitrary source paths. The disposable preview cache lives under Electron user-data `cache/previews`, bounded to 256 MiB/128 outputs, with at most four published files pinned. Sources are SHA-256 hashed in a child process; hashes are memoized for unchanged size/mtime within the session, and identities are checked before/after generation. Cache keys include the compiled plan, source hashes and FFmpeg/planner versions. First-time hashing of large originals can add substantial latency. A changed or missing source produces an error rather than reusing its old cache.
+
+Optional format/stream start timestamps extend schema 1 without breaking older projects; missing timestamp metadata is inspected for preview without rewriting project data. Source transitions are mapped on an exact common FFmpeg time base. Exotic clock combinations exceeding FFmpeg's rational-clock limits are rejected explicitly. No reusable proxy is persisted in this step: the requested output window is normalized directly from source timestamps. See [integration evidence and limitations](docs/PREVIEW_INTEGRATION.md).
 
 ## Projects and recovery
 
@@ -82,7 +95,7 @@ The main process validates all mutations and owns the revision and write queue. 
 - [Preview benchmark](docs/PREVIEW_BENCHMARK.md)
 - [Repository rules](AGENTS.md)
 
-The existing FFmpeg preview benchmark harness is preserved; this shell does not integrate it yet. No accounts, cloud backend or paid APIs are required.
+The existing feasibility benchmark and its evidence are preserved. The application reuses its bounded FFmpeg processing and single-video-element playback approach. No accounts, cloud backend or paid APIs are required.
 
 ## Licensing status
 

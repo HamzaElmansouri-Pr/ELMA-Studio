@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import { TimelinePreview } from './preview.tsx';
 import { TimelineWorkspace, ClipDetails } from './timeline.tsx';
 import type { Operation } from '../domain/commands.ts';
 import { MediaLibrary, AssetDetails } from './media-library.tsx';
@@ -191,9 +192,7 @@ export function Workspace() {
       </aside>
       <Separator label="Resize media library" direction="vertical" value={left} min={200} max={360} onChange={setLeft}/>
       <section className="panel preview" aria-label="Video preview">
-        <div className="panel-heading"><span><Icon kind="video"/>Preview</span><span className="muted">{project ? `${project.settings.width} × ${project.settings.height}` : 'No sequence'}</span></div>
-        <div className="preview-area"><div className="preview-screen"><div className="preview-empty"><Icon kind="video" size={36}/><strong>{project ? 'An empty canvas' : 'A new perspective awaits'}</strong><p>{project ? 'Arrange your clips on the timeline below. Video playback is not available in this step.' : 'Create or open a project to begin.'}</p></div></div></div>
-        <div className="preview-caption"><span>{project ? 'Main timeline' : 'Project workspace'}</span><span>{project ? `${project.settings.fps.numerator}/${project.settings.fps.denominator} fps · SDR` : 'Local-first documentary production'}</span></div>
+        <TimelinePreview session={session} frame={playhead} onSeek={setPlayhead}/>
       </section>
       <Separator label="Resize inspector" direction="vertical" value={rightStart} min={-80} max={40} onChange={setRightStart}/>
       <aside className="panel inspector" aria-label="Project inspector">

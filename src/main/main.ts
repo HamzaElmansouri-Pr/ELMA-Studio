@@ -1,7 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol } from 'electron';
 import type { IpcMainInvokeEvent } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { PreviewService } from './preview.ts';
+import { previewResponse } from './preview-protocol.ts';
 import { z } from 'zod';
 import { ThumbnailCache } from './thumbnails.ts';
 import { RevisionSchema } from '../shared/project.ts';
@@ -11,7 +13,9 @@ import { channels } from '../shared/ipc.ts';
 import { ProjectError } from '../shared/project.ts';
 import type { Result } from '../shared/ipc.ts';
 
+protocol.registerSchemesAsPrivileged([{ scheme: 'elma-preview', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 const projects = new ProjectService();
+let previews: PreviewService | undefined;
 let window: BrowserWindow;
 let closing = false;
 let draftDirty = false;
@@ -35,7 +39,9 @@ function trusted(event: IpcMainInvokeEvent) {
 function register<T>(channel: string, action: (value: unknown) => Promise<T> | T, serial = true) {
   ipcMain.handle(channel, (event, value): Promise<Result<T>> => {
     const run = async (): Promise<Result<T>> => {
-      try { trusted(event); return { ok: true, value: await action(value) }; }
+      try { trusted(event); const before = projects.current(); const result = await action(value); const after = projects.current();
+        if (serial && (before?.sessionId !== after?.sessionId || before?.project.revision !== after?.project.revision)) previews?.invalidate();
+        return { ok: true, value: result }; }
       catch (error) { return { ok: false, error: { code: error instanceof ProjectError ? error.code : 'REQUEST_FAILED',
         message: error instanceof Error ? error.message : 'Operation failed.' } }; }
     };
@@ -44,6 +50,8 @@ function register<T>(channel: string, action: (value: unknown) => Promise<T> | T
   });
 }
 async function createWindow() {
+  previews = new PreviewService(join(app.getPath('userData'), 'cache', 'previews'), () => projects.current());
+  protocol.handle('elma-preview', request => previewResponse(request, previews!));
   window = new BrowserWindow({ width: 1480, height: 980, minWidth: 1000, minHeight: 720,
     title: 'ELMA Studio', backgroundColor: '#101216', show: false,
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
@@ -51,6 +59,7 @@ async function createWindow() {
     { label: 'ELMA Studio', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'quit' }] },
     { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'togglefullscreen' }] },
   ]));
+  window.webContents.on('did-start-navigation', (_event, _url, _inPlace, isMainFrame) => { if (isMainFrame) previews?.invalidate(true); });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, url) => {
     if (!(devUrl ? url.startsWith(devUrl + '/') : url === window.webContents.getURL())) event.preventDefault();
@@ -62,6 +71,8 @@ async function createWindow() {
       commands = commands.then(async () => { if (await discardChanges()) { closing = true; window.close(); } });
     }
   });
+  register(channels.preview, value => previews!.request(value), false);
+  register(channels.cancelPreview, value => previews!.cancel(z.number().int().positive().parse(value)), false);
   register(channels.setDraftDirty, value => { if (typeof value !== 'boolean') throw new ProjectError('INVALID_REQUEST', 'Expected a boolean.'); draftDirty = value; }, false);
   register(channels.current, () => projects.current());
   register(channels.newProject, async value => { if (!await discardChanges()) return null; const result = await projects.create(value); draftDirty = false; return result; });
@@ -104,3 +115,6 @@ else {
   app.whenReady().then(createWindow).catch(error => { dialog.showErrorBox('ELMA Studio could not start', String(error)); app.quit(); });
   app.on('window-all-closed', () => app.quit());
 }
+
+let quitting = false;
+app.on('will-quit', event => { if (previews && !quitting) { event.preventDefault(); quitting = true; void previews.dispose().finally(() => app.quit()); } });

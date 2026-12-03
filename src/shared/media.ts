@@ -1,10 +1,12 @@
 import { z } from 'zod';
+import { TimeSchema } from './time.ts';
 const natural = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const positive = natural.min(1);
 export const RationalSchema = z.strictObject({ numerator: z.string().regex(/^\d+$/), denominator: positive });
 const rate = z.strictObject({ numerator: positive, denominator: positive });
 export const MediaStreamSchema = z.strictObject({
   index: natural, kind: z.enum(['video', 'audio']), codec: z.string().min(1),
+  startTime: TimeSchema.optional(),
   duration: RationalSchema.nullable(), timeBase: RationalSchema.nullable(),
   width: positive.nullable(), height: positive.nullable(), fps: rate.nullable(), nominalFps: rate.nullable(),
   vfr: z.enum(['unknown', 'possible']).nullable(), sampleAspectRatio: z.string().nullable(),
@@ -17,6 +19,7 @@ export const MediaAssetSchema = z.strictObject({
   id: z.uuid(), kind: z.enum(['video', 'audio', 'image']), label: z.string().min(1).max(255),
   locator: z.strictObject({ kind: z.literal('external'), path: z.string().startsWith('/').max(4096) }),
   identity: z.strictObject({ size: natural, mtimeMs: z.number().finite().nonnegative() }),
+  startTime: TimeSchema.optional(),
   format: z.string().min(1), duration: RationalSchema.nullable(), streams: z.array(MediaStreamSchema).min(1).max(64),
   availability: z.strictObject({ status: z.enum(['online', 'missing', 'unsupported']), detail: z.string().max(1000) }),
   derived: z.strictObject({}),

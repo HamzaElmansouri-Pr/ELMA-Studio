@@ -1,0 +1,87 @@
+import { parseProject, ProjectError } from '../shared/project.ts';
+import type { Project } from '../shared/project.ts';
+import type { Clip } from '../shared/timeline.ts';
+import type { Time } from '../shared/time.ts';
+import { add, subtract, compare, frameTime, framesFloor, seconds, zero } from '../shared/time.ts';
+import { timelineFrames } from '../shared/preview.ts';
+export const previewPlanVersion = 'elma-preview-1';
+export const decimal = (t: Time) => seconds(t).toFixed(12);
+const expression = (t: Time) => `(${t.numerator}/${t.denominator})`;
+const sample = (t: Time) => { const value = Number((BigInt(t.numerator) * 48000n * 2n + BigInt(t.denominator)) / (2n * BigInt(t.denominator))); if (!Number.isSafeInteger(value)) throw new ProjectError('INVALID_RANGE', 'Preview sample position exceeds exact integer limits.'); return value; };
+export function compilePreview(input: Project, kind: 'still' | 'segment', frame: number) {
+  const project = parseProject(input), fps = project.settings.fps, totalFrames = timelineFrames(project);
+  if (!Number.isSafeInteger(frame) || frame < 0 || frame > totalFrames) throw new ProjectError('INVALID_RANGE', 'Preview frame is outside the timeline.');
+  const count = kind === 'still' ? 1 : Math.min(Math.max(1, Math.round(5 * fps.numerator / fps.denominator)), totalFrames - frame);
+  if (count <= 0) throw new ProjectError('END_OF_TIMELINE', 'Move the playhead before the end to play.');
+  const start = frameTime(frame, fps), end = frameTime(frame + count, fps), duration = subtract(end, start);
+  const factor = Math.min(1280 / project.settings.width, 720 / project.settings.height);
+  const width = Math.max(2, Math.round(project.settings.width * factor / 2) * 2), height = Math.max(2, Math.round(project.settings.height * factor / 2) * 2);
+  const rate = `${fps.numerator}/${fps.denominator}`, timeline = project.timelines[project.activeTimelineId];
+  const clips = Object.values(timeline.clips).filter(c => c.enabled && timeline.tracks[c.trackId].enabled && compare(c.start, end) < 0 && compare(add(c.start, c.duration), start) > 0)
+    .sort((a, b) => compare(a.start, b.start) || a.id.localeCompare(b.id));
+  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-copyts', '-filter_complex_threads', '1'];
+  const filters: string[] = [], assetIds = new Set<string>(); let inputIndex = 0;
+  const intersect = (clip: Clip) => ({ left: compare(clip.start, start) > 0 ? clip.start : start, right: compare(add(clip.start, clip.duration), end) < 0 ? add(clip.start, clip.duration) : end });
+  const source = (clip: Clip, target: Time) => {
+    const asset = project.mediaAssets[clip.source.assetId];
+    if (asset.availability.status !== 'online') throw new ProjectError('UNAVAILABLE_MEDIA', `${asset.label}: ${asset.availability.detail}`);
+    const stream = asset.streams.find(s => s.index === clip.source.streamIndex)!;
+    if (['smpte2084', 'arib-std-b67'].includes(stream.colorTransfer ?? '')) throw new ProjectError('UNSUPPORTED_MEDIA', 'HDR preview is not supported.');
+    assetIds.add(asset.id);
+    if (asset.kind === 'image') args.push('-f', 'image2', '-pattern_type', 'none', '-loop', '1', '-framerate', rate);
+    else args.push('-noaccurate_seek', '-ss', decimal(compare(target, zero) > 0 ? target : zero));
+    args.push('-threads', '1', '-protocol_whitelist', 'file', '-i', asset.locator.path);
+    return { index: inputIndex++, asset, stream };
+  };
+  const videoLabels: string[] = []; let cursor = frame;
+  const black = (frames: number) => { if (!frames) return; const label = `v${videoLabels.length}`;
+    filters.push(`color=c=black:s=${width}x${height}:r=${rate},trim=end_frame=${frames},setpts=N/(${rate}*TB)[${label}]`); videoLabels.push(`[${label}]`); };
+  for (const clip of clips.filter(c => timeline.tracks[c.trackId].kind === 'video')) {
+    const { left, right } = intersect(clip), asset = project.mediaAssets[clip.source.assetId], stream = asset.streams.find(s => s.index === clip.source.streamIndex)!;
+    let leftFrame = Number(framesFloor(left, fps)); const rightFrame = Number(framesFloor(right, fps));
+    if (asset.kind !== 'image') {
+      const firstTime = add(clip.start, subtract(subtract(stream.startTime ?? asset.startTime ?? zero, asset.startTime ?? zero), clip.sourceIn));
+      const firstFloor = framesFloor(firstTime, fps), firstCeil = Number(firstFloor) + (compare(frameTime(firstFloor, fps), firstTime) < 0 ? 1 : 0);
+      leftFrame = Math.max(leftFrame, firstCeil);
+    }
+    if (leftFrame >= rightFrame) continue;
+    black(leftFrame - cursor);
+    const target = add(clip.sourceIn, subtract(frameTime(leftFrame, fps), clip.start)), { index } = source(clip, target), label = `v${videoLabels.length}`;
+    // Keep the preceding keyframe and original PTS. Round source transitions upward onto
+    // the output grid, selecting the frame whose presentation interval contains each time.
+    const origin = asset.startTime ?? zero;
+    const mapped = add(origin, asset.kind === 'image' ? zero : target);
+    const gcd = (a: bigint, b: bigint): bigint => b ? gcd(b, a % b) : a;
+    let clock = BigInt(fps.numerator);
+    for (const denominator of [stream.timeBase?.denominator ?? 1, mapped.denominator]) {
+      const d = BigInt(denominator); clock = clock / gcd(clock, d) * d;
+    }
+    if (clock > 2147483647n) throw new ProjectError('UNSUPPORTED_TIMEBASE', 'Source and project clocks cannot be represented exactly by this FFmpeg preview plan.');
+    const ticks = BigInt(mapped.numerator) * clock / BigInt(mapped.denominator);
+    if (ticks > BigInt(Number.MAX_SAFE_INTEGER) || ticks < -BigInt(Number.MAX_SAFE_INTEGER)) throw new ProjectError('INVALID_RANGE', 'Source timestamp exceeds exact FFmpeg expression limits.');
+    filters.push(`[${index}:${clip.source.streamIndex}]settb=expr=1/${clock},setpts=PTS-(${ticks}),fps=fps=${rate}:start_time=0:round=up:eof_action=pass,` +
+      `scale=w=trunc(iw*sar/2)*2:h=ih,setsar=1,scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv,` +
+      `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,format=yuv420p,trim=end_frame=${rightFrame - leftFrame},setpts=N/(${rate}*TB)[${label}]`);
+    videoLabels.push(`[${label}]`); cursor = rightFrame;
+  }
+  black(frame + count - cursor);
+  filters.push(`${videoLabels.join('')}concat=n=${videoLabels.length}:v=1:a=0,setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709[v]`);
+  if (kind === 'segment') {
+    const samples = sample(end) - sample(start), audioLabels = ['[silence]'];
+    filters.push(`anullsrc=r=48000:cl=stereo,atrim=end_sample=${samples},asetpts=N/SR/TB[silence]`);
+    for (const clip of clips.filter(c => timeline.tracks[c.trackId].kind === 'audio')) {
+      const { left, right } = intersect(clip), target = add(clip.sourceIn, subtract(left, clip.start)), { index, asset } = source(clip, target);
+      const label = `a${audioLabels.length}`, offset = sample(left) - sample(start), length = sample(right) - sample(left), origin = asset.startTime ?? zero;
+      // Only explicit audio clips are mapped; a linked video never mixes audio implicitly.
+      filters.push(`[${index}:${clip.source.streamIndex}]atrim=start=${decimal(add(origin, target))},asetpts=PTS-${expression(add(origin, target))}/TB,` +
+        `aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_len=${length},atrim=end_sample=${length},asetpts=N/SR/TB,adelay=${offset}S:all=1[${label}]`);
+      audioLabels.push(`[${label}]`);
+    }
+    filters.push(`${audioLabels.join('')}amix=inputs=${audioLabels.length}:normalize=0:duration=first,atrim=end_sample=${samples},asetpts=N/SR/TB[a]`);
+  }
+  args.push('-filter_complex', filters.join(';'), '-map', '[v]');
+  if (kind === 'still') args.push('-frames:v', '1', '-threads', '1', '-c:v', 'png', '-f', 'image2');
+  else args.push('-map', '[a]', '-frames:v', String(count), '-c:v', 'libx264', '-threads', '2', '-preset', 'ultrafast', '-crf', '20', '-pix_fmt', 'yuv420p',
+    '-r', rate, '-video_track_timescale', String(fps.numerator), '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', '-t', decimal(duration), '-movflags', '+faststart', '-f', 'mp4');
+  return { args, graph: filters.join(';'), assetIds: [...assetIds].sort(), startFrame: frame, frameCount: count, totalFrames, width, height, duration, fps };
+}

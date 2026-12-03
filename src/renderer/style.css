@@ -661,3 +661,13 @@ fieldset {
 .playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: #e6b96c; pointer-events: none; z-index: 6; }
 .playhead span { display: block; width: 9px; height: 10px; background: #e6b96c; margin-left: -4px; clip-path: polygon(0 0,100% 0,100% 60%,50% 100%,0 60%); }
 .lane-hint { display: block; padding: 28px 160px; font-size: 11px; color: #778292; pointer-events: none; }
+.real-preview { position: relative; display: grid; place-items: center; overflow: hidden; }
+.preview-media { display: block; width: 100%; height: 100%; object-fit: contain; background: black; }
+.preview-overlay { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; background: #11161bf2; padding: 25px; font-size: 12px; color: #d6c69e; }
+.preview-error { color: #e8a699; }
+.preview-controls { display: flex; gap: 15px; align-items: center; padding: 8px 14px; font-size: 11px; }
+.preview-controls button { min-width: 65px; padding: 5px 10px; }
+.preview-generation { margin-left: auto; color: #9ca6b5; }
+/* Constrain replaced media elements to the resized viewport, not intrinsic size. */
+.real-preview { height: 100%; min-height: 0; aspect-ratio: auto; }
+.real-preview .preview-media { position: absolute; inset: 0; }
