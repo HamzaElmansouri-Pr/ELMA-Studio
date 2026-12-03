@@ -1,3 +1,4 @@
+import { renderUnsupportedReason } from './render-support.ts';
 import { parseProject, ProjectError } from '../shared/project.ts';
 import type { Project } from '../shared/project.ts';
 import type { Clip } from '../shared/timeline.ts';
@@ -16,7 +17,9 @@ export function compileExport(input: Project, quality: ExportQuality = 'balanced
   return compileTimeline(input, 'export', 0, quality);
 }
 function compileTimeline(input: Project, kind: 'still' | 'segment' | 'export', frame: number, quality: ExportQuality = 'balanced') {
-  const project = parseProject(input), fps = project.settings.fps, totalFrames = timelineFrames(project);
+  const project = parseProject(input);
+  const unsupported = renderUnsupportedReason(project); if (unsupported) throw new ProjectError('UNSUPPORTED_RENDER', unsupported);
+  const fps = project.settings.fps, totalFrames = timelineFrames(project);
   if (!Number.isSafeInteger(frame) || frame < 0 || frame > totalFrames) throw new ProjectError('INVALID_RANGE', 'Preview frame is outside the timeline.');
   const count = kind === 'export' ? totalFrames : kind === 'still' ? 1 : Math.min(Math.max(1, Math.round(5 * fps.numerator / fps.denominator)), totalFrames - frame);
   if (count <= 0) throw new ProjectError('END_OF_TIMELINE', kind === 'export' ? 'Add enabled clips before exporting an empty timeline.' : 'Move the playhead before the end to play.');

@@ -2,7 +2,7 @@
 
 A Linux-first, local-first video editor for technical documentaries.
 
-**ELMA-004C2:** local media import, persistent timeline editing, exact paused-frame preview, real video/audio playback and full-timeline H.264/AAC MP4 export through one shared FFmpeg render plan.
+**ELMA-005A:** persistent multi-track editing with track management and video/audio properties. Existing single-video/single-audio timelines retain real FFmpeg preview and MP4 export; multi-track rendering is explicitly deferred to ELMA-005B.
 
 ## Linux Mint installation
 
@@ -41,6 +41,7 @@ npm start -- --software-video
 npm run test:desktop
 npm run test:preview-desktop
 npm run test:export-desktop
+npm run test:multitrack-desktop
 ```
 
 `npm test` generates tiny real fixtures under a temporary directory and checks all requested media formats, metadata, duplicate handling, missing/unsupported sources, source hashes/mtime, thumbnails and save/reopen. It also checks exact preview frames, VFR timestamps, source offsets, gaps/silence, linked-audio gain, still/segment parity, A/V sync, cancellation and bounded caching, plus timeline insertion, linked edits, locks, overlaps, source ranges, rational timing, undo/redo, schema validation, failed/interrupted saves and stale revisions. Desktop verification launches two real production Electron processes, creates/imports/saves through the UI, verifies native Chromium asset drag/drop, linked pointer move/trim, seek/split/delete, track-lock rejection and button/keyboard undo/redo, then reopens the edited timeline after restart with one deliberately missing fixture, drags all three panel separators, checks minimum window sizing and exercises the sandboxed preload bridge. Only the test process supplies deterministic file chooser answers. Results and screenshot are ignored under `.desktop-test/`; native file-picker interaction still merits manual testing on other desktops.
@@ -66,6 +67,16 @@ Move, trim, split and delete include the full linked A/V group. Unlink is explic
 The React-independent command planner consumes typed, validated envelopes and returns a validated cloned snapshot. Electron checks session/project/revision and commits the complete action atomically in memory. Seconds persist as normalized integer-string rationals; BigInt arithmetic preserves 30000/1001 boundaries. UI pixels and seconds labels are presentation only. Audio-only commands may use project-frame or sample boundaries; linked A/V uses the video frame grid.
 
 Undo/redo restores timeline snapshots while preserving current media assets and project metadata. Revisions always increase, including history actions; redo retains original IDs. History is session-local, limited to 100 actions and a 32 MiB serialized-snapshot budget (not an exact process-RAM claim), and is reset on New/Open or format changes. New edits/imports clear redo. Use Save to persist the timeline through the existing atomic save/backup service. Unsaved edits remain dirty after save failure; no auto-save is added. The playhead, selection, zoom and undo history are not project content. Moving the playhead requests a debounced exact frame; Play requests a completed cached playback segment.
+
+## Multi-track editing
+
+Use **+ Video track** / **+ Audio track** to build the lanes you need (three video and four audio tracks are verified). Rename a track by editing its header and pressing Enter or leaving the field. Arrow controls reorder tracks of the same kind; video lanes display the stored bottom-to-top stack in reverse, with the top layer first. The × control removes only an empty, unlocked track. Track state, names, order and all edits persist through Save/Open and participate in undo/redo.
+
+Drop media onto an explicit compatible lane. **Linked audio destination** chooses the audio lane for new video with sound; create an audio lane first if none exists. Drag a clip body across compatible lanes to change its track. Linked partners keep their own tracks and move in time together; the command API can also map both destinations atomically. Unlink remains explicit. Same-track overlaps and source/destination/partner locks reject the whole action. Legacy API calls using only track kind fail if that kind is ambiguous rather than choosing a track silently.
+
+Select a video clip for X/Y pixel offset, scale, rotation and opacity controls; select audio for gain and fade durations. Apply buttons create validated, undoable commands. Defaults are offset 0/0, scale 1, rotation 0°, opacity 1, gain 0 dB, no fades. Clip gain accepts −60 to +24 dB; fades must be nonnegative and sum to at most the duration. Fade seconds entered in the UI round once to 48 kHz samples; stored times remain exact rationals. A split outside fade windows retains only the original outer fades. Cuts through a fade, or trims leaving insufficient duration for fades, are rejected until fades are adjusted/reset.
+
+**Rendering boundary:** these new properties are stored and editable, but their non-default appearance/sound is not rendered in 005A. Preview/export explicitly refuse active content on multiple video or audio tracks, or active non-default transform, opacity, gain or fades. The guard checks the whole timeline, including content outside a requested preview window. Empty/disabled extra tracks and default properties do not block the old rendering subset. Nothing is silently discarded or flattened. See [multi-track verification](docs/MULTITRACK_EDITING.md).
 
 ## Timeline preview
 
@@ -93,7 +104,7 @@ No FFmpeg binaries are bundled. Even project dimensions are required for yuv420p
 
 Create a project with a name, dimensions and rational frame rate, then choose a local `.elma.json` file when saving. Open preserves project ID, name, revision and settings. Apply settings updates the in-memory revision; Save also applies any pending settings. Unsaved changes trigger a discard confirmation on New, Open and window close. Cancelling Save keeps the project dirty.
 
-Schema 1 supports MediaAsset records and one timeline with a video track and an audio track. Existing ELMA-003/004A projects with empty timelines remain compatible; tracks are allocated on the first timeline action. Scenes, animations, effects and additional tracks remain unsupported. Invalid references, overlaps, source ranges, unknown fields and newer schemas are rejected without rewriting the file. Settings initially use 48 kHz stereo and SDR BT.709. Documents are limited to 4 MiB for this shell.
+Schema 1 supports MediaAsset records and one timeline with up to 16 video and 16 audio tracks. Existing empty and single-track projects remain compatible without adding default fields or changing their IDs. Legacy empty projects allocate one video/audio pair on the first clip action; explicit track creation can also start from an empty project. Scenes, animations, transitions and keyframes remain unsupported. Invalid references, overlaps, source ranges, unknown fields and newer schemas are rejected without rewriting the file. Settings initially use 48 kHz stereo and SDR BT.709. Documents are limited to 4 MiB for this shell.
 
 The main process validates all mutations and owns the revision and write queue. Saves use a flushed sibling temporary file and atomic rename, plus directory fsync. Before replacing an existing valid project, its exact previous bytes are saved as `<project-file>.bak`. Failed pre-commit writes preserve the previous file and leave changes dirty. A crash may leave an unused hidden temporary file; Open uses only the chosen project file. A backup can be opened explicitly for recovery. Stale session/revision requests and detected external changes are rejected. Cross-process writes from unrelated tools are not a supported collaboration mechanism; a final external-write race cannot be made an atomic compare-and-swap with ordinary filesystem rename. Unsaved changes do not survive process termination.
 
@@ -105,6 +116,7 @@ The main process validates all mutations and owns the revision and write queue. 
 - [Architecture decisions](docs/DECISIONS.md)
 - [Preview benchmark](docs/PREVIEW_BENCHMARK.md)
 - [MP4 export evidence](docs/EXPORT_INTEGRATION.md)
+- [Multi-track editing evidence](docs/MULTITRACK_EDITING.md)
 - [Repository rules](AGENTS.md)
 
 The existing feasibility benchmark and its evidence are preserved. The application reuses its bounded FFmpeg processing and single-video-element playback approach. No accounts, cloud backend or paid APIs are required.

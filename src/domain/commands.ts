@@ -2,17 +2,25 @@ import { z } from 'zod';
 import { parseProject, ProjectError } from '../shared/project.ts';
 import type { Project } from '../shared/project.ts';
 import { TimeSchema, add, subtract, compare, zero, frameTime, framesFloor } from '../shared/time.ts';
+import { TransformSchema, GainSchema } from '../shared/timeline.ts';
 import type { Clip, Timeline } from '../shared/timeline.ts';
 const uuid = z.uuid();
 export const OperationSchema = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('addClip'), assetId: uuid, trackKind: z.enum(['video', 'audio']), start: TimeSchema, sourceIn: TimeSchema.optional(), duration: TimeSchema.optional() }),
-  z.strictObject({ type: z.literal('moveClips'), clipId: uuid, start: TimeSchema }),
+  z.strictObject({ type: z.literal('addTrack'), kind: z.enum(['video', 'audio']), name: z.string().trim().min(1).max(160) }),
+  z.strictObject({ type: z.literal('renameTrack'), trackId: uuid, name: z.string().trim().min(1).max(160) }),
+  z.strictObject({ type: z.literal('removeTrack'), trackId: uuid }),
+  z.strictObject({ type: z.literal('reorderTracks'), trackIds: z.array(uuid).max(32) }),
+  z.strictObject({ type: z.literal('setTransform'), clipId: uuid, transform: TransformSchema, opacity: z.number().finite().min(0).max(1) }),
+  z.strictObject({ type: z.literal('setGain'), clipId: uuid, gainDb: GainSchema }),
+  z.strictObject({ type: z.literal('setFades'), clipId: uuid, fadeIn: TimeSchema, fadeOut: TimeSchema }),
+  z.strictObject({ type: z.literal('addClip'), assetId: uuid, trackKind: z.enum(['video', 'audio']), trackId: uuid.optional(), audioTrackId: uuid.optional(), start: TimeSchema, sourceIn: TimeSchema.optional(), duration: TimeSchema.optional() }),
+  z.strictObject({ type: z.literal('moveClips'), clipId: uuid, start: TimeSchema, destinations: z.record(uuid, uuid).optional() }),
   z.strictObject({ type: z.literal('trimClip'), clipId: uuid, start: TimeSchema, sourceIn: TimeSchema, duration: TimeSchema }),
   z.strictObject({ type: z.literal('splitClips'), clipId: uuid, at: TimeSchema }),
   z.strictObject({ type: z.literal('deleteClips'), clipId: uuid }),
   z.strictObject({ type: z.literal('unlinkClips'), clipId: uuid }),
-  z.strictObject({ type: z.literal('setTrackEnabled'), trackKind: z.enum(['video', 'audio']), enabled: z.boolean() }),
-  z.strictObject({ type: z.literal('setTrackLocked'), trackKind: z.enum(['video', 'audio']), locked: z.boolean() }),
+  z.strictObject({ type: z.literal('setTrackEnabled'), trackKind: z.enum(['video', 'audio']), trackId: uuid.optional(), enabled: z.boolean() }),
+  z.strictObject({ type: z.literal('setTrackLocked'), trackKind: z.enum(['video', 'audio']), trackId: uuid.optional(), locked: z.boolean() }),
 ]);
 export type Operation = z.infer<typeof OperationSchema>;
 export const CommandSchema = z.strictObject({ id: uuid, projectId: uuid, expectedRevision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), origin: z.enum(['ui', 'ai']), intent: z.string().min(1).max(255), operation: OperationSchema });
@@ -36,15 +44,39 @@ export function planCommand(input: Project, value: unknown, allocate = () => cry
   const command = CommandSchema.parse(value), project = parseProject(input);
   if (command.projectId !== project.id || command.expectedRevision !== project.revision) fail('STALE_REVISION', 'Command targets an older project revision.');
   const timeline = project.timelines[project.activeTimelineId], operation = command.operation;
-  ensureTracks(timeline, allocate);
-  if (operation.type === 'setTrackEnabled' || operation.type === 'setTrackLocked') {
-    const track = Object.values(timeline.tracks).find(t => t.kind === operation.trackKind)!;
+  if (operation.type === 'addClip' || operation.type === 'setTrackEnabled' || operation.type === 'setTrackLocked') ensureTracks(timeline, allocate);
+  const destination = (kind: 'video' | 'audio', id?: string) => {
+    const candidates = timeline.trackIds.map(id => timeline.tracks[id]).filter(t => t.kind === kind);
+    if (!id && candidates.length !== 1) fail('AMBIGUOUS_TRACK', 'Choose an explicit destination track.');
+    const track = id ? timeline.tracks[id] : candidates[0];
+    if (!track || track.kind !== kind) fail('INCOMPATIBLE_TRACK', 'Choose an existing compatible track.');
+    return track;
+  };
+  const unlocked = (id: string) => {
+    const track = timeline.tracks[id]; if (!track) fail('MISSING_TRACK', 'Track does not exist.');
+    if (track.locked) fail('TRACK_LOCKED', 'Unlock the track before editing it.'); return track;
+  };
+  if (operation.type === 'addTrack') {
+    const id = allocate(); timeline.trackIds.push(id); timeline.tracks[id] = { id, kind: operation.kind, name: operation.name, enabled: true, locked: false, gainDb: 0 };
+  } else if (operation.type === 'renameTrack') unlocked(operation.trackId).name = operation.name;
+  else if (operation.type === 'removeTrack') {
+    unlocked(operation.trackId);
+    if (Object.values(timeline.clips).some(c => c.trackId === operation.trackId)) fail('TRACK_NOT_EMPTY', 'Remove clips before deleting a track.');
+    delete timeline.tracks[operation.trackId]; timeline.trackIds = timeline.trackIds.filter(id => id !== operation.trackId);
+  } else if (operation.type === 'reorderTracks') {
+    if (operation.trackIds.length !== timeline.trackIds.length || new Set(operation.trackIds).size !== timeline.trackIds.length || operation.trackIds.some(id => !timeline.tracks[id])) fail('INVALID_ORDER', 'Track order must contain every track once.');
+    if (timeline.trackIds.some((id, i) => timeline.tracks[id].locked && operation.trackIds[i] !== id)) fail('TRACK_LOCKED', 'Unlock displaced tracks before reordering.');
+    timeline.trackIds = operation.trackIds;
+  } else if (operation.type === 'setTrackEnabled' || operation.type === 'setTrackLocked') {
+    const track = destination(operation.trackKind, operation.trackId);
     if (operation.type === 'setTrackLocked') track.locked = operation.locked;
     else { if (track.locked) fail('TRACK_LOCKED', 'Unlock the track before changing its enabled state.'); track.enabled = operation.enabled; }
   } else if (operation.type === 'addClip') {
     const asset = project.mediaAssets[operation.assetId];
     if (!asset || asset.availability.status !== 'online') fail('UNAVAILABLE_ASSET', 'Import or restore an available asset before inserting it.');
     if ((asset.kind === 'audio') !== (operation.trackKind === 'audio')) fail('INCOMPATIBLE_TRACK', 'Drop video/images on video and audio-only assets on audio.');
+    destination(operation.trackKind, operation.trackId);
+    if (operation.audioTrackId && asset.kind !== 'video') fail('INCOMPATIBLE_TRACK', 'Only linked video insertion accepts an audio destination.');
     const selected = asset.kind === 'audio' ? asset.streams.filter(s => s.kind === 'audio').slice(0, 1) :
       [asset.streams.find(s => s.kind === 'video' && !s.attachedPicture)!, ...(asset.kind === 'video' ? asset.streams.filter(s => s.kind === 'audio').slice(0, 1) : [])];
     const sourceIn = operation.sourceIn ?? zero;
@@ -60,7 +92,7 @@ export function planCommand(input: Project, value: unknown, allocate = () => cry
     }
     const linkGroupId = selected.length === 2 ? allocate() : undefined;
     for (const stream of selected) {
-      const track = Object.values(timeline.tracks).find(t => t.kind === stream.kind)!;
+      const track = destination(stream.kind, stream.kind === operation.trackKind ? operation.trackId : operation.audioTrackId);
       if (track.locked) fail('TRACK_LOCKED', 'Unlock the destination tracks before inserting media.');
       const id = allocate(); timeline.clips[id] = { id, trackId: track.id, label: asset.label, enabled: true, ...(linkGroupId ? { linkGroupId } : {}),
         start: operation.start, sourceIn, duration, source: { kind: 'media', assetId: asset.id, streamIndex: stream.index } };
@@ -69,18 +101,34 @@ export function planCommand(input: Project, value: unknown, allocate = () => cry
     const clips = group(timeline, operation.clipId);
     if (operation.type === 'moveClips') {
       const delta = subtract(operation.start, timeline.clips[operation.clipId].start);
+      for (const [id, trackId] of Object.entries(operation.destinations ?? {})) {
+        const clip = clips.find(c => c.id === id); if (!clip) fail('INVALID_DESTINATION', 'Track mapping must reference the edited linked group.');
+        const track = unlocked(trackId);
+        if (track.kind !== timeline.tracks[clip.trackId].kind) fail('INCOMPATIBLE_TRACK', 'Clips can move only to tracks of the same kind.');
+        clip.trackId = track.id;
+      }
       for (const clip of clips) clip.start = add(clip.start, delta);
     } else if (operation.type === 'trimClip') {
       const original = timeline.clips[operation.clipId];
       // A trim preserves the source-to-timeline mapping; moving is a separate operation.
       if (compare(subtract(operation.start, original.start), subtract(operation.sourceIn, original.sourceIn))) fail('INVALID_TRIM', 'Trim start and source in-point must change by the same amount.');
       for (const clip of clips) { clip.start = operation.start; clip.sourceIn = operation.sourceIn; clip.duration = operation.duration; }
+    } else if (operation.type === 'setTransform') {
+      const clip = timeline.clips[operation.clipId]; if (timeline.tracks[clip.trackId].kind !== 'video') fail('INCOMPATIBLE_PROPERTIES', 'Transform and opacity require a video clip.');
+      clip.transform = operation.transform; clip.opacity = operation.opacity;
+    } else if (operation.type === 'setGain' || operation.type === 'setFades') {
+      const clip = timeline.clips[operation.clipId]; if (timeline.tracks[clip.trackId].kind !== 'audio') fail('INCOMPATIBLE_PROPERTIES', 'Gain and fades require an audio clip.');
+      if (operation.type === 'setGain') clip.gainDb = operation.gainDb;
+      else { clip.fadeIn = operation.fadeIn; clip.fadeOut = operation.fadeOut; }
     } else if (operation.type === 'splitClips') {
       const groupId = clips.length === 2 ? allocate() : undefined;
       for (const clip of clips) {
         const left = subtract(operation.at, clip.start);
         if (compare(left, zero) <= 0 || compare(left, clip.duration) >= 0) fail('INVALID_SPLIT', 'Place the playhead strictly inside the clip.');
-        const id = allocate(); timeline.clips[id] = { ...clip, id, start: operation.at, sourceIn: add(clip.sourceIn, left), duration: subtract(clip.duration, left), ...(groupId ? { linkGroupId: groupId } : {}) };
+        const right = subtract(clip.duration, left);
+        if (compare(clip.fadeIn ?? zero, left) > 0 || compare(clip.fadeOut ?? zero, right) > 0) fail('FADE_SPLIT', 'Split outside existing fades, or reset fades first.');
+        const id = allocate(); timeline.clips[id] = { ...clip, id, start: operation.at, sourceIn: add(clip.sourceIn, left), duration: subtract(clip.duration, left), ...(groupId ? { linkGroupId: groupId } : {}), ...(clip.fadeIn !== undefined ? { fadeIn: zero } : {}) };
+        if (clip.fadeOut !== undefined) clip.fadeOut = zero;
         clip.duration = left;
       }
     } else if (operation.type === 'deleteClips') for (const clip of clips) delete timeline.clips[clip.id];

@@ -3,19 +3,29 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { ProjectSession } from '../shared/project.ts';
 import type { Clip } from '../shared/timeline.ts';
 import type { Operation } from '../domain/commands.ts';
-import { add, subtract, seconds, frameTime, zero } from '../shared/time.ts';
+import { add, subtract, seconds, frameTime, time, zero } from '../shared/time.ts';
 export const assetDragType = 'application/x-elma-asset';
 export function TimelineWorkspace({ session, busy, selected, onSelect, playhead, onSeek, onEdit, onHistory }: {
   session: ProjectSession | null; busy: boolean; selected: string | null; onSelect: (id: string | null) => void;
   playhead: number; onSeek: (frame: number) => void; onEdit: (operation: Operation) => Promise<boolean>; onHistory: (direction: 'undo' | 'redo') => void;
 }) {
+  const [audioTarget, setAudioTarget] = useState('');
   const [scrollX, setScrollX] = useState(0);
   const [zoom, setZoom] = useState(100), [ghost, setGhost] = useState<Record<string, Clip> | null>(null);
-  const drag = useRef<{ clip: Clip; x: number; mode: 'move' | 'start' | 'end'; delta: number; revision: number } | null>(null);
+  const drag = useRef<{ clip: Clip; x: number; mode: 'move' | 'start' | 'end'; delta: number; destination: string | null; revision: number } | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const project = session?.project, timeline = project?.timelines[project.activeTimelineId], fps = project?.settings.fps ?? { numerator: 30, denominator: 1 };
   const clips = Object.values(timeline?.clips ?? {}), selection = selected ? timeline?.clips[selected] : undefined;
   const count = clips.length;
+  const ordered = timeline?.trackIds.map(id => timeline.tracks[id]) ?? [];
+  const audioTracks = ordered.filter(t => t.kind === 'audio');
+  const targetAudio = audioTracks.some(t => t.id === audioTarget) ? audioTarget : audioTracks[0]?.id;
+  const lanes = ordered.length ? [...ordered.filter(t => t.kind === 'video').reverse(), ...audioTracks] : [undefined, undefined];
+  function reorder(id: string, direction: number) {
+    if (!timeline) return; const same = lanes.filter(t => t?.kind === timeline.tracks[id].kind), index = same.findIndex(t => t?.id === id), other = same[index + direction];
+    if (!other) return; const ids = [...timeline.trackIds], a = ids.indexOf(id), b = ids.indexOf(other.id); [ids[a], ids[b]] = [ids[b], ids[a]];
+    void onEdit({ type: 'reorderTracks', trackIds: ids });
+  }
   useEffect(() => { drag.current = null; setGhost(null); }, [session?.sessionId]);
   function seek(clientX: number) {
     if (!scroll.current) return;
@@ -25,17 +35,22 @@ export function TimelineWorkspace({ session, busy, selected, onSelect, playhead,
   function down(event: ReactPointerEvent<HTMLElement>, clip: Clip, mode: 'move' | 'start' | 'end') {
     event.stopPropagation(); onSelect(clip.id);
     if (busy || timeline?.tracks[clip.trackId].locked || event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { clip, x: event.clientX, mode, delta: 0, revision: project!.revision };
+    scroll.current?.setPointerCapture(event.pointerId);
+    drag.current = { clip, x: event.clientX, mode, delta: 0, destination: clip.trackId, revision: project!.revision };
   }
   function moved(event: ReactPointerEvent<HTMLElement>) {
     const state = drag.current; if (!state || !timeline) return;
     const delta = Math.round((event.clientX - state.x) / zoom * fps.numerator / fps.denominator);
     state.delta = delta;
+    if (state.mode === 'move') {
+      const lane = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-track-id]'), target = lane?.dataset.trackId;
+      state.destination = target ? (timeline.tracks[target]?.kind === timeline.tracks[state.clip.trackId].kind ? target : null) : state.clip.trackId;
+      if (!state.destination) { setGhost(null); return; }
+    }
     const offset = frameTime(delta, fps), original = state.clip;
     const group = clips.filter(c => c.id === original.id || (original.linkGroupId && c.linkGroupId === original.linkGroupId));
     const changes: Record<string, Clip> = {};
-    for (const clip of group) changes[clip.id] = { ...clip,
+    for (const clip of group) changes[clip.id] = { ...clip, trackId: clip.id === original.id && state.mode === 'move' ? state.destination! : clip.trackId,
       start: state.mode === 'end' ? clip.start : add(clip.start, offset),
       sourceIn: state.mode === 'start' ? add(clip.sourceIn, offset) : clip.sourceIn,
       duration: state.mode === 'move' ? clip.duration : state.mode === 'start' ? subtract(clip.duration, offset) : add(clip.duration, offset) };
@@ -51,9 +66,9 @@ export function TimelineWorkspace({ session, busy, selected, onSelect, playhead,
   }
   function released() {
     const state = drag.current; drag.current = null; setGhost(null);
-    if (!state || !state.delta || state.revision !== project?.revision) return;
+    if (!state || !state.destination || (!state.delta && state.destination === state.clip.trackId) || state.revision !== project?.revision) return;
     const offset = frameTime(state.delta, fps), clip = state.clip;
-    if (state.mode === 'move') void onEdit({ type: 'moveClips', clipId: clip.id, start: add(clip.start, offset) });
+    if (state.mode === 'move') void onEdit({ type: 'moveClips', clipId: clip.id, start: add(clip.start, offset), destinations: { [clip.id]: state.destination } });
     else void onEdit({ type: 'trimClip', clipId: clip.id, start: state.mode === 'start' ? add(clip.start, offset) : clip.start,
       sourceIn: state.mode === 'start' ? add(clip.sourceIn, offset) : clip.sourceIn,
       duration: state.mode === 'start' ? subtract(clip.duration, offset) : add(clip.duration, offset) });
@@ -84,12 +99,19 @@ export function TimelineWorkspace({ session, busy, selected, onSelect, playhead,
       <button aria-label="Zoom out" disabled={zoom <= 25} onClick={() => setZoom(z => Math.max(25, z / 2))}>−</button>
       <span>{zoom}%</span><button aria-label="Zoom in" disabled={zoom >= 800} onClick={() => setZoom(z => Math.min(800, z * 2))}>＋</button>
     </div>
-    <div className="timeline-scroll" ref={scroll} onScroll={event => setScrollX(event.currentTarget.scrollLeft)}>
+    <div className="track-actions">
+      <button disabled={busy || !project} onClick={() => void onEdit({ type: 'addTrack', kind: 'video', name: `Video ${ordered.filter(t => t.kind === 'video').length + 1}` })}>+ Video track</button>
+      <button disabled={busy || !project} onClick={() => void onEdit({ type: 'addTrack', kind: 'audio', name: `Audio ${audioTracks.length + 1}` })}>+ Audio track</button>
+      <label>Linked audio destination <select aria-label="Linked audio destination" value={targetAudio ?? ''} onChange={e => setAudioTarget(e.target.value)}><option value="" disabled>Add an audio track for linked video</option>{audioTracks.map(t => <option key={t.id} value={t.id}>{t.name}{t.locked ? ' (locked)' : ''}</option>)}</select></label>
+      <span>Video: top layer first · Properties render in ELMA-005B</span>
+    </div>
+    <div className="timeline-scroll" ref={scroll} onPointerMove={moved} onPointerUp={released} onPointerCancel={() => { drag.current = null; setGhost(null); }} onLostPointerCapture={() => { drag.current = null; setGhost(null); }} onScroll={event => setScrollX(event.currentTarget.scrollLeft)}>
       <div className="timeline-content" style={{ width: width + 140 }}>
         <div className="time-ruler" onPointerDown={e => { if (project) seek(e.clientX); }}><span className="ruler-label">{count} CLIPS</span>{ticks.map(second => <span className="ruler-tick" key={second} style={{ left: 140 + second * zoom }}>{second}s</span>)}</div>
-        {(['video', 'audio'] as const).map(kind => {
-          const track = Object.values(timeline?.tracks ?? {}).find(t => t.kind === kind);
-          return <div className={`track-lane ${kind} ${track && !track.enabled ? 'track-disabled' : ''}`} key={kind} data-track-kind={kind}
+        {lanes.map((track, laneIndex) => {
+          const kind = track?.kind ?? (laneIndex === 0 ? 'video' : 'audio');
+          const same = lanes.filter(t => t?.kind === kind), position = same.findIndex(t => t?.id === track?.id);
+          return <div className={`track-lane ${kind} ${track && !track.enabled ? 'track-disabled' : ''}`} key={track?.id ?? kind} data-track-kind={kind} data-track-id={track?.id}
             onDragOver={event => { if (!busy && project && event.dataTransfer.types.includes(assetDragType)) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
             onDrop={event => {
               event.preventDefault(); if (!session || busy) return;
@@ -98,19 +120,27 @@ export function TimelineWorkspace({ session, busy, selected, onSelect, playhead,
                 if (payload.sessionId !== session.sessionId || !project?.mediaAssets[payload.assetId]) return;
                 const x = event.clientX - event.currentTarget.getBoundingClientRect().left - 140;
                 const frame = Math.max(0, Math.round(x / zoom * fps.numerator / fps.denominator));
-                void onEdit({ type: 'addClip', assetId: payload.assetId, trackKind: kind, start: frameTime(frame, fps) });
+                void onEdit({ type: 'addClip', assetId: payload.assetId, trackKind: kind, trackId: track?.id, ...(project.mediaAssets[payload.assetId].kind === 'video' && targetAudio ? { audioTrackId: targetAudio } : {}), start: frameTime(frame, fps) });
               } catch { /* Ignore drag data that is not an ELMA asset. */ }
             }} onPointerDown={event => { if (event.target === event.currentTarget && project) { seek(event.clientX); onSelect(null); } }}>
-            <div className="track-header"><strong>{track?.name ?? (kind === 'video' ? 'Video 1' : 'Audio 1')}</strong><div>
-              <button aria-label={`${kind} track enabled`} aria-pressed={track?.enabled ?? true} disabled={busy || !project} onClick={() => void onEdit({ type: 'setTrackEnabled', trackKind: kind, enabled: !(track?.enabled ?? true) })}>{track?.enabled === false ? 'Off' : 'On'}</button>
-              <button aria-label={`${kind} track locked`} aria-pressed={track?.locked ?? false} disabled={busy || !project} onClick={() => void onEdit({ type: 'setTrackLocked', trackKind: kind, locked: !track?.locked })}>{track?.locked ? 'Locked' : 'Lock'}</button>
-            </div></div>
-            {clips.filter(c => track && c.trackId === track.id).map(original => {
+            <div className="track-header" onPointerDown={e => e.stopPropagation()}>
+              {track ? <input key={`${track.id}:${track.name}`} aria-label={`Rename ${track.name}`} title="Rename track: Enter or leave the field" defaultValue={track.name} maxLength={160} disabled={busy || track.locked} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} onBlur={e => { if (e.currentTarget.value.trim() !== track.name) void onEdit({ type: 'renameTrack', trackId: track.id, name: e.currentTarget.value }); }}/> : <strong>{kind === 'video' ? 'Video 1' : 'Audio 1'}</strong>}
+              <div>
+                <button aria-label={`${kind} track enabled`} aria-pressed={track?.enabled ?? true} disabled={busy || !project || track?.locked} onClick={() => void onEdit({ type: 'setTrackEnabled', trackKind: kind, trackId: track?.id, enabled: !(track?.enabled ?? true) })}>{track?.enabled === false ? 'Off' : 'On'}</button>
+                <button aria-label={`${kind} track locked`} aria-pressed={track?.locked ?? false} disabled={busy || !project} onClick={() => void onEdit({ type: 'setTrackLocked', trackKind: kind, trackId: track?.id, locked: !track?.locked })}>{track?.locked ? 'Locked' : 'Lock'}</button>
+              </div>
+              {track && <div>
+                <button aria-label={`Move ${track.name} up`} disabled={busy || track.locked || position === 0} onClick={() => reorder(track.id, -1)}>↑</button>
+                <button aria-label={`Move ${track.name} down`} disabled={busy || track.locked || position === same.length - 1} onClick={() => reorder(track.id, 1)}>↓</button>
+                <button aria-label={`Remove ${track.name}`} title="Only empty, unlocked tracks can be removed" disabled={busy || track.locked || clips.some(c => c.trackId === track.id)} onClick={() => void onEdit({ type: 'removeTrack', trackId: track.id })}>×</button>
+              </div>}
+            </div>
+            {clips.filter(c => track && (ghost?.[c.id] ?? c).trackId === track.id).map(original => {
               const clip = ghost?.[original.id] ?? original, linkedSelection = selection?.linkGroupId && selection.linkGroupId === clip.linkGroupId;
               return <div role="button" tabIndex={0} aria-label={`${kind} clip ${clip.label}`} key={clip.id} data-clip-id={clip.id}
                 className={`timeline-clip ${selected === clip.id || linkedSelection ? 'selected' : ''} ${ghost?.[clip.id] ? 'drag-preview' : ''}`}
                 style={{ left: 140 + seconds(clip.start) * zoom, width: Math.max(2, seconds(clip.duration) * zoom) }}
-                onPointerDown={event => down(event, original, 'move')} onPointerMove={moved} onPointerUp={released} onPointerCancel={() => { drag.current = null; setGhost(null); }} onLostPointerCapture={() => { drag.current = null; setGhost(null); }}
+                onPointerDown={event => down(event, original, 'move')}
                 onKeyDown={event => { if (event.key === 'Enter') onSelect(clip.id); }} title={`${clip.label}${clip.linkGroupId ? ' · Linked A/V' : ''}`}>
                 <span role="button" tabIndex={0} aria-label={`Trim start ${kind}`} className="trim-handle start" onKeyDown={event => keyboardTrim(event, original, 'start')} onPointerDown={event => down(event, original, 'start')}/>
                 <span className="clip-label">{clip.linkGroupId ? '↔ ' : ''}{clip.label}</span>
@@ -125,9 +155,25 @@ export function TimelineWorkspace({ session, busy, selected, onSelect, playhead,
     </div>
   </>;
 }
-export function ClipDetails({ clip }: { clip: Clip }) {
+export function ClipDetails({ clip, kind, busy, onEdit }: { clip: Clip; kind: 'video' | 'audio'; busy: boolean; onEdit: (operation: Operation) => Promise<boolean> }) {
   return <section className="asset-details" aria-label="Selected clip properties"><div className="section-label">SELECTED CLIP</div><h3>{clip.label}</h3><dl className="metadata">
     <dt>Start / source in / duration</dt><dd>{[clip.start, clip.sourceIn, clip.duration].map(t => `${t.numerator}/${t.denominator} s`).join(' · ')}</dd>
     <dt>Link</dt><dd>{clip.linkGroupId ? 'Linked video/audio' : 'Independent'}</dd><dt>Clip ID</dt><dd>{clip.id}</dd>
-  </dl></section>;
+  </dl><ClipProperties key={`${clip.id}:${JSON.stringify([clip.transform, clip.opacity, clip.gainDb, clip.fadeIn, clip.fadeOut])}`} clip={clip} kind={kind} busy={busy} onEdit={onEdit}/></section>;
+}
+
+function ClipProperties({ clip, kind, busy, onEdit }: { clip: Clip; kind: 'video' | 'audio'; busy: boolean; onEdit: (operation: Operation) => Promise<boolean> }) {
+  const [video, setVideo] = useState({ ...(clip.transform ?? { x: 0, y: 0, scale: 1, rotation: 0 }), opacity: clip.opacity ?? 1 });
+  const [gain, setGain] = useState(clip.gainDb ?? 0);
+  const [fades, setFades] = useState({ fadeIn: seconds(clip.fadeIn ?? zero).toFixed(6), fadeOut: seconds(clip.fadeOut ?? zero).toFixed(6) });
+  // UI seconds are rounded once to the 48 kHz sample grid; domain times stay exact.
+  const fadeTime = (value: string) => time(BigInt(Math.round(Number(value) * 48000)), 48000);
+  return <div className="clip-properties"><p className="setting-note">Stored editing properties. Non-default values require ELMA-005B rendering.</p>
+    {kind === 'video' ? <form onSubmit={e => { e.preventDefault(); const { opacity, ...transform } = video; void onEdit({ type: 'setTransform', clipId: clip.id, transform, opacity }); }}><fieldset disabled={busy}>
+      {(['x', 'y', 'scale', 'rotation', 'opacity'] as const).map(key => <label key={key}>{({ x: 'Position X (px)', y: 'Position Y (px)', scale: 'Scale', rotation: 'Rotation (°)', opacity: 'Opacity' })[key]}<input aria-label={key} type="number" required step="any" min={key === 'scale' ? .01 : key === 'opacity' ? 0 : key === 'rotation' ? -360 : -1000000} max={key === 'scale' ? 100 : key === 'opacity' ? 1 : key === 'rotation' ? 360 : 1000000} value={video[key]} onChange={e => setVideo({ ...video, [key]: Number(e.target.value) })}/></label>)}
+      <button type="submit">Apply video properties</button></fieldset></form> : <>
+      <form onSubmit={e => { e.preventDefault(); void onEdit({ type: 'setGain', clipId: clip.id, gainDb: gain }); }}><label>Gain (dB)<input aria-label="Audio gain" type="number" required min={-60} max={24} step="any" value={gain} onChange={e => setGain(Number(e.target.value))}/></label><button disabled={busy}>Apply gain</button></form>
+      <form onSubmit={e => { e.preventDefault(); void onEdit({ type: 'setFades', clipId: clip.id, fadeIn: fadeTime(fades.fadeIn), fadeOut: fadeTime(fades.fadeOut) }); }}>{(['fadeIn', 'fadeOut'] as const).map(key => <label key={key}>{key === 'fadeIn' ? 'Fade in (s)' : 'Fade out (s)'}<input aria-label={key} type="number" required min={0} max={seconds(clip.duration)} step="any" value={fades[key]} onChange={e => setFades({ ...fades, [key]: e.target.value })}/></label>)}<button disabled={busy}>Apply fades</button></form>
+    </>}
+  </div>;
 }

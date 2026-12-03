@@ -1,3 +1,4 @@
+import { renderUnsupportedReason } from '../domain/render-support.ts';
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectSession } from '../shared/project.ts';
 import type { PreviewResult } from '../shared/preview.ts';
@@ -9,7 +10,8 @@ export function TimelinePreview({ session, frame, onSeek }: { session: ProjectSe
   const video = useRef<HTMLVideoElement>(null), active = useRef(0), wantsPlay = useRef(false), cursor = useRef(frame);
   const current = useRef(session); current.current = session;
   const total = session ? timelineFrames(session.project) : 0, fps = session ? session.project.settings.fps.numerator / session.project.settings.fps.denominator : 30;
-  const valid = result && result.sessionId === session?.sessionId && result.revision === session.project.revision && (result.kind === 'still' ? result.startFrame === Math.min(frame, total) : playing && frame === cursor.current);
+  const unsupported = session ? renderUnsupportedReason(session.project) : null;
+  const valid = !unsupported && result && result.sessionId === session?.sessionId && result.revision === session.project.revision && (result.kind === 'still' ? result.startFrame === Math.min(frame, total) : playing && frame === cursor.current);
   async function request(kind: 'still' | 'segment', position: number) {
     const state = current.current; if (!state) return;
     const sequence = ++nextSequence; active.current = sequence;
@@ -42,10 +44,10 @@ export function TimelinePreview({ session, frame, onSeek }: { session: ProjectSe
   }, [session?.sessionId, session?.project.revision]);
   useEffect(() => { failed.current = false; setError(null); }, [frame]);
   useEffect(() => {
-    if (!session || playing || failed.current) return;
+    if (!session || unsupported || playing || failed.current) return;
     const timer = setTimeout(() => void request('still', Math.min(frame, total)), 100);
     return () => { clearTimeout(timer); const sequence = active.current; if (sequence) void window.elma.cancelPreview(sequence); active.current = ++nextSequence; };
-  }, [session?.sessionId, session?.project.revision, frame, playing, total]);
+  }, [session?.sessionId, session?.project.revision, frame, playing, total, unsupported]);
   useEffect(() => () => { wantsPlay.current = false; if (active.current) void window.elma.cancelPreview(active.current); }, []);
   function toggle() {
     if (wantsPlay.current || playing) { stop(); return; }
@@ -79,10 +81,11 @@ export function TimelinePreview({ session, frame, onSeek }: { session: ProjectSe
         onLoadedData={() => { if (wantsPlay.current && result.sequence === active.current) void video.current?.play().catch(error => { failed.current = true; setError(`Playback could not start: ${error.message}`); stop(false); }); }}
         onTimeUpdate={syncTime} onEnded={ended} onError={() => { failed.current = true; setError('Chromium could not decode the cached preview.'); stop(false); }}/>}
       {loading && <div className="preview-overlay" role="status">{playing ? 'Rendering playback segment…' : 'Generating exact frame…'}</div>}
-      {error && <div className="preview-overlay preview-error" role="alert">{error}</div>}
+      {unsupported && <div className="preview-overlay preview-error" role="alert">{unsupported}</div>}
+      {!unsupported && error && <div className="preview-overlay preview-error" role="alert">{error}</div>}
       {!session && <div className="preview-empty"><strong>Create or open a project</strong><p>Your edited timeline will appear here.</p></div>}
     </div></div>
-    <div className="preview-controls"><button onClick={toggle} disabled={!session || !total} aria-label={playing ? 'Pause preview' : 'Play preview'}>{playing ? 'Pause' : 'Play'}</button>
+    <div className="preview-controls"><button onClick={toggle} disabled={!session || !total || Boolean(unsupported)} aria-label={playing ? 'Pause preview' : 'Play preview'}>{playing ? 'Pause' : 'Play'}</button>
       <span data-preview-time>{(frame / fps).toFixed(3)} / {(total / fps).toFixed(3)} s</span>
       <span className="preview-generation">{loading ? 'Please wait' : result ? `${result.cacheHit ? 'Cached' : 'Generated'} · ${Math.round(result.totalMs)} ms` : 'Paused'}</span>
     </div>
