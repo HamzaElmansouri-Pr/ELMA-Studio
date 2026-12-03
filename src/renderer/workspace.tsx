@@ -1,0 +1,193 @@
+import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import { defaultSettings, ProjectInputSchema } from '../shared/project.ts';
+import type { ProjectInput, ProjectSession } from '../shared/project.ts';
+import type { ProbeStatus, Result } from '../shared/ipc.ts';
+
+function Icon({ kind, size = 18 }: { kind: string; size?: number }) {
+  const paths: Record<string, ReactNode> = {
+    folder: <><path d="M3 7h6l2 2h10v11H3z"/><path d="M3 7V4h6l2 3h9v2"/></>,
+    save: <><path d="M4 3h13l4 4v14H3V3z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/></>,
+    plus: <path d="M12 4v16M4 12h16"/>,
+    video: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></>,
+    sliders: <><path d="M6 3v18M18 3v18M12 3v18"/><path d="M3 8h6M9 16h6M15 10h6"/></>,
+    timeline: <><path d="M3 5h18M3 19h18M6 3v18"/><rect x="9" y="8" width="11" height="3"/><rect x="9" y="13" width="7" height="3"/></>,
+    check: <path d="m5 12 4 4L19 6"/>,
+  };
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[kind] ?? paths.video}</svg>;
+}
+
+function Separator({ label, direction, value, min, max, onChange }: {
+  label: string; direction: 'horizontal' | 'vertical'; value: number; min: number; max: number; onChange: (value: number) => void;
+}) {
+  const drag = useRef<{ start: number; value: number } | null>(null);
+  function down(event: ReactPointerEvent<HTMLDivElement>) {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { start: direction === 'vertical' ? event.clientX : event.clientY, value };
+  }
+  return <div className={`separator ${direction}`} role="separator" aria-label={label} aria-orientation={direction}
+    aria-valuenow={value} aria-valuemin={min} aria-valuemax={max} tabIndex={0}
+    onPointerDown={down} onPointerMove={event => {
+      if (!drag.current) return;
+      const position = direction === 'vertical' ? event.clientX : event.clientY;
+      onChange(Math.max(min, Math.min(max, drag.current.value + position - drag.current.start)));
+    }} onPointerUp={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}
+    onKeyDown={event => {
+      const minus = direction === 'vertical' ? 'ArrowLeft' : 'ArrowUp';
+      const plus = direction === 'vertical' ? 'ArrowRight' : 'ArrowDown';
+      if (event.key === minus || event.key === plus) {
+        event.preventDefault(); onChange(Math.max(min, Math.min(max, value + (event.key === plus ? 12 : -12))));
+      }
+    }}><span /></div>;
+}
+
+function ProjectFields({ value, onChange }: { value: ProjectInput; onChange: (value: ProjectInput) => void }) {
+  const settings = value.settings;
+  return <div className="project-fields">
+    <label>Project name<input name="projectName" value={value.name} maxLength={160} required onChange={e => onChange({ ...value, name: e.target.value })}/></label>
+    <div className="field-row">
+      <label>Width<input name="width" type="number" min="16" max="16384" required value={settings.width} onChange={e => onChange({ ...value, settings: { ...settings, width: Number(e.target.value) } })}/></label>
+      <label>Height<input name="height" type="number" min="16" max="16384" required value={settings.height} onChange={e => onChange({ ...value, settings: { ...settings, height: Number(e.target.value) } })}/></label>
+    </div>
+    <label>Frame rate<select name="fps" value={`${settings.fps.numerator}/${settings.fps.denominator}`} onChange={e => {
+      const [numerator, denominator] = e.target.value.split('/').map(Number);
+      onChange({ ...value, settings: { ...settings, fps: { numerator, denominator } } });
+    }}>
+      {['24/1', '25/1', '30/1', '30000/1001', '60/1'].concat(
+        ['24/1', '25/1', '30/1', '30000/1001', '60/1'].includes(`${settings.fps.numerator}/${settings.fps.denominator}`) ? [] : [`${settings.fps.numerator}/${settings.fps.denominator}`]
+      ).map(rate => <option key={rate} value={rate}>{rate === '30000/1001' ? '29.97 (30000/1001)' : rate.replace('/1', '')} fps</option>)}
+    </select></label>
+    <div className="setting-note">48 kHz stereo <span>·</span> SDR / BT.709</div>
+  </div>;
+}
+
+export function Workspace() {
+  const [session, setSession] = useState<ProjectSession | null>(null);
+  const [draft, setDraft] = useState<ProjectInput>({ name: 'Untitled documentary', settings: structuredClone(defaultSettings) });
+  const [creating, setCreating] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('Ready to create a project');
+  const [error, setError] = useState<string | null>(null);
+  const [probe, setProbe] = useState<ProbeStatus | null>(null);
+  const [probing, setProbing] = useState(false);
+  const [left, setLeft] = useState(252), [rightStart, setRightStart] = useState(0), [upper, setUpper] = useState(470);
+  const grid = useRef<HTMLDivElement>(null);
+  const [workspaceWidth, setWorkspaceWidth] = useState(1400);
+  const [workspaceHeight, setWorkspaceHeight] = useState(800);
+  useEffect(() => {
+    const observer = new ResizeObserver(entries => { setWorkspaceWidth(entries[0].contentRect.width); setWorkspaceHeight(entries[0].contentRect.height); });
+    if (grid.current) observer.observe(grid.current);
+    return () => observer.disconnect();
+  }, []);
+  const rightWidth = Math.max(240, Math.min(360, 280 - rightStart));
+  const effectiveLeft = Math.min(left, Math.max(200, workspaceWidth - rightWidth - 430));
+  const maxUpper = Math.max(300, Math.min(620, workspaceHeight - 162));
+  const effectiveUpper = Math.min(upper, maxUpper);
+  function receive(value: ProjectSession | null) {
+    setSession(value);
+    if (value) setDraft({ name: value.project.name, settings: structuredClone(value.project.settings) });
+  }
+  async function action(operation: () => Promise<Result<ProjectSession | null>>, success: string) {
+    setBusy(true); setError(null);
+    try {
+      const result = await operation();
+      if (!result.ok) throw Error(result.error.message);
+      if (result.value === null) { setMessage('Operation cancelled'); return false; }
+      receive(result.value); setMessage(result.value.warning ?? (success === 'Project saved' && result.value.dirty ? 'Project has unsaved changes' : success));
+      return true;
+    } catch (error) { setError(error instanceof Error ? error.message : String(error)); return false; }
+    finally { setBusy(false); }
+  }
+  async function detect() {
+    setProbing(true);
+    try { const result = await window.elma.detectFfprobe(); if (result.ok) setProbe(result.value); else setError(result.error.message); }
+    catch (error) { setError(String(error)); }
+    finally { setProbing(false); }
+  }
+  useEffect(() => { window.elma.current().then(result => { if (result.ok) receive(result.value); }); void detect(); }, []);
+  const request = session ? { sessionId: session.sessionId, expectedRevision: session.project.revision } : null;
+  const changed = session && JSON.stringify(draft) !== JSON.stringify({ name: session.project.name, settings: session.project.settings });
+  const dirty = session?.dirty || Boolean(changed);
+  useEffect(() => { void window.elma.setDraftDirty(Boolean(changed)); }, [changed]);
+  async function save() {
+    if (!request) return;
+    let current = session!;
+    if (changed) {
+      const updated = await window.elma.updateProject({ ...request, changes: draft });
+      if (!updated.ok) throw Error(updated.error.message);
+      current = updated.value;
+    }
+    const result = await window.elma.saveProject({ sessionId: current.sessionId, expectedRevision: current.project.revision });
+    // Keep the authoritative revision even when the disk operation fails.
+    if (!result.ok) { receive(current); throw Error(result.error.message); }
+    return result;
+  }
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || busy) return;
+      if (event.key.toLowerCase() === 's' && session) { event.preventDefault(); void action(async () => (await save())!, 'Project saved'); }
+      if (event.key.toLowerCase() === 'o') { event.preventDefault(); void action(() => window.elma.openProject(), 'Project opened'); }
+      if (event.key.toLowerCase() === 'n') { event.preventDefault(); setCreating(true); }
+    };
+    window.addEventListener('keydown', handler); return () => window.removeEventListener('keydown', handler);
+  });
+  const project = session?.project;
+  return <div className="app-shell">
+    <header className="topbar">
+      <div className="brand"><span className="brand-mark">E</span><span>ELMA<span className="brand-studio">STUDIO</span></span></div>
+      <div className="document-title">{project?.name ?? 'No project open'}{dirty && <span className="unsaved-dot" title="Unsaved changes"/>}<span className="local-label">LOCAL</span></div>
+      <div className="project-actions">
+        <button onClick={() => setCreating(true)} disabled={busy}><Icon kind="plus"/>New project</button>
+        <button onClick={() => void action(() => window.elma.openProject(), 'Project opened')} disabled={busy}><Icon kind="folder"/>Open</button>
+        <button className="primary" onClick={() => void action(async () => (await save())!, 'Project saved')} disabled={busy || !project}><Icon kind="save"/>{busy ? 'Working…' : 'Save project'}</button>
+      </div>
+    </header>
+    {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss error">×</button></div>}
+    <div className="workspace" ref={grid} style={{ '--left': `${effectiveLeft}px`, '--right': `${rightWidth}px`, '--upper': `${effectiveUpper}px` } as CSSProperties}>
+      <aside className="panel library" aria-label="Media library">
+        <div className="panel-heading"><span><Icon kind="folder"/>Media library</span><span className="count">0</span></div>
+        <div className="section-label">PROJECT ASSETS</div>
+        <div className="empty-library"><div className="empty-icon"><Icon kind="folder" size={28}/></div><strong>Your story starts here</strong><p>Media import will be available in a later editing step.</p></div>
+        <div className="library-footer"><span className="tiny-dot"/>Original media stays local</div>
+      </aside>
+      <Separator label="Resize media library" direction="vertical" value={left} min={200} max={360} onChange={setLeft}/>
+      <section className="panel preview" aria-label="Video preview">
+        <div className="panel-heading"><span><Icon kind="video"/>Preview</span><span className="muted">{project ? `${project.settings.width} × ${project.settings.height}` : 'No sequence'}</span></div>
+        <div className="preview-area"><div className="preview-screen"><div className="preview-empty"><Icon kind="video" size={36}/><strong>{project ? 'An empty canvas' : 'A new perspective awaits'}</strong><p>{project ? 'Your project is ready. Editing and playback arrive in a later step.' : 'Create or open a project to begin.'}</p></div></div></div>
+        <div className="preview-caption"><span>{project ? 'Main timeline' : 'Project workspace'}</span><span>{project ? `${project.settings.fps.numerator}/${project.settings.fps.denominator} fps · SDR` : 'Local-first documentary production'}</span></div>
+      </section>
+      <Separator label="Resize inspector" direction="vertical" value={rightStart} min={-80} max={40} onChange={setRightStart}/>
+      <aside className="panel inspector" aria-label="Project inspector">
+        <div className="panel-heading"><span><Icon kind="sliders"/>Inspector</span><span className="muted">PROJECT</span></div>
+        <div className="inspector-content">{project ? <form onSubmit={event => { event.preventDefault(); if (request) void action(() => window.elma.updateProject({ ...request, changes: draft }), 'Project settings updated'); }}>
+          <div className="section-label">PROJECT SETTINGS</div><fieldset disabled={busy}><ProjectFields value={draft} onChange={setDraft}/></fieldset>
+          <button className="apply-button" type="submit" disabled={busy || !changed}>Apply settings</button>{changed && <button type="button" className="reset-settings" onClick={() => setDraft({ name: project.name, settings: structuredClone(project.settings) })} disabled={busy}>Reset unapplied settings</button>}
+          <dl className="metadata"><dt>Project ID</dt><dd className="mono">{project.id}</dd><dt>Revision</dt><dd>{project.revision}</dd><dt>File</dt><dd>{session?.filePath ?? 'Not saved yet'}</dd></dl>
+        </form> : <div className="inspector-placeholder"><Icon kind="sliders" size={26}/><p>Create a project to set its format and frame rate.</p></div>}
+        <div className="environment"><div className="section-label">LOCAL ENVIRONMENT</div><div className="probe-status"><span className={`tiny-dot ${probe?.available ? 'good' : ''}`}/><strong>{probing ? 'Checking FFprobe…' : probe?.available ? 'FFprobe available' : 'FFprobe unavailable'}</strong></div><p>{probe?.version ?? probe?.detail ?? 'Detecting your local media tools.'}</p><button onClick={() => void detect()} disabled={probing}>Check again</button></div>
+        </div>
+      </aside>
+      <div className="timeline-divider"><Separator label="Resize timeline" direction="horizontal" value={effectiveUpper} min={300} max={maxUpper} onChange={setUpper}/></div>
+      <section className="panel timeline" aria-label="Timeline workspace">
+        <div className="panel-heading"><span><Icon kind="timeline"/>Timeline</span><span className="timeline-tab">{project ? 'Main timeline' : 'No project'}</span><span className="muted">0 TRACKS</span></div>
+        <div className="timeline-empty"><div className="timeline-lines" aria-hidden="true"/><div><Icon kind="timeline" size={26}/><strong>{project ? 'A clean timeline for your next story' : 'Build a place for your story'}</strong><p>{project ? 'Timeline editing is not available in this project shell.' : 'New and open projects appear here.'}</p>{!project && <button onClick={() => setCreating(true)}><Icon kind="plus"/>Create project</button>}</div></div>
+      </section>
+    </div>
+    <footer className="statusbar"><span><span className="tiny-dot good"/>{busy ? 'Working…' : message}</span><span>{project ? `Schema 1 · revision ${project.revision} · ${dirty ? 'Unsaved changes' : 'Saved'}` : 'Electron · local workspace'}<span className="status-separator">|</span>ELMA 0.3</span></footer>
+    {creating && <div className="modal-backdrop"><form className="new-project" role="dialog" aria-modal="true" aria-labelledby="new-title" onSubmit={event => {
+      event.preventDefault(); const form = new FormData(event.currentTarget);
+      const [numerator, denominator] = String(form.get('fps')).split('/').map(Number);
+      const input = ProjectInputSchema.safeParse({ name: form.get('projectName'), settings: { ...defaultSettings, width: Number(form.get('width')), height: Number(form.get('height')), fps: { numerator, denominator } } });
+      if (!input.success) { setError(input.error.issues[0]?.message ?? 'Invalid settings'); return; }
+      void action(() => window.elma.newProject(input.data), 'New project created').then(ok => { if (ok) setCreating(false); });
+    }}><div className="section-label">NEW PROJECT</div><h1 id="new-title">Start your next story.</h1><p>A local project, built around your documentary.</p>
+      {error && <p role="alert">{error}</p>}<NewFields/>
+      <div className="modal-actions"><button type="button" onClick={() => setCreating(false)} disabled={busy}>Cancel</button><button className="primary" type="submit" disabled={busy}>Create project</button></div>
+    </form></div>}
+  </div>;
+}
+
+function NewFields() {
+  const [input, setInput] = useState<ProjectInput>({ name: 'Untitled documentary', settings: structuredClone(defaultSettings) });
+  return <ProjectFields value={input} onChange={setInput}/>;
+}

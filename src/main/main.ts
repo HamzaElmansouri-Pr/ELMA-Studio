@@ -1,0 +1,84 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
+import type { IpcMainInvokeEvent } from 'electron';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { ProjectService } from './projects.ts';
+import { detectFfprobe } from './probe.ts';
+import { channels } from '../shared/ipc.ts';
+import { ProjectError } from '../shared/project.ts';
+import type { Result } from '../shared/ipc.ts';
+
+const projects = new ProjectService();
+let window: BrowserWindow;
+let closing = false;
+let draftDirty = false;
+app.setName('ELMA Studio');
+// Serialize dialog-backed transitions too, so New/Open cannot race a Save dialog.
+let commands: Promise<unknown> = Promise.resolve();
+const devUrl = process.env.ELMA_DEV_URL;
+if (process.argv.includes('--software-video')) { app.disableHardwareAcceleration(); app.commandLine.appendSwitch('disable-accelerated-video-decode'); }
+async function discardChanges() {
+  if (!projects.current()?.dirty && !draftDirty) return true;
+  const choice = await dialog.showMessageBox(window, { type: 'question', title: 'Unsaved project',
+    message: 'Discard unsaved project changes?', buttons: ['Keep editing', 'Discard changes'], defaultId: 0, cancelId: 0 });
+  return choice.response === 1;
+}
+function trusted(event: IpcMainInvokeEvent) {
+  const url = event.senderFrame?.url;
+  if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
+      !(devUrl ? url?.startsWith(devUrl + '/') : url === pathToFileURL(join(__dirname, '../renderer/index.html')).href))
+    throw new ProjectError('INVALID_SENDER', 'IPC request rejected.');
+}
+function register<T>(channel: string, action: (value: unknown) => Promise<T> | T, serial = true) {
+  ipcMain.handle(channel, (event, value): Promise<Result<T>> => {
+    const run = async (): Promise<Result<T>> => {
+      try { trusted(event); return { ok: true, value: await action(value) }; }
+      catch (error) { return { ok: false, error: { code: error instanceof ProjectError ? error.code : 'REQUEST_FAILED',
+        message: error instanceof Error ? error.message : 'Operation failed.' } }; }
+    };
+    if (!serial) return run();
+    const result = commands.then(run); commands = result.catch(() => undefined); return result;
+  });
+}
+async function createWindow() {
+  window = new BrowserWindow({ width: 1480, height: 980, minWidth: 1000, minHeight: 720,
+    title: 'ELMA Studio', backgroundColor: '#101216', show: false,
+    webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: 'ELMA Studio', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'quit' }] },
+    { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'togglefullscreen' }] },
+  ]));
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event, url) => {
+    if (!(devUrl ? url.startsWith(devUrl + '/') : url === window.webContents.getURL())) event.preventDefault();
+  });
+  window.once('ready-to-show', () => window.show());
+  window.on('close', event => {
+    if (!closing && (projects.current()?.dirty || draftDirty)) {
+      event.preventDefault();
+      commands = commands.then(async () => { if (await discardChanges()) { closing = true; window.close(); } });
+    }
+  });
+  register(channels.setDraftDirty, value => { if (typeof value !== 'boolean') throw new ProjectError('INVALID_REQUEST', 'Expected a boolean.'); draftDirty = value; }, false);
+  register(channels.current, () => projects.current());
+  register(channels.newProject, async value => { if (!await discardChanges()) return null; const result = await projects.create(value); draftDirty = false; return result; });
+  register(channels.openProject, async () => {
+    if (!await discardChanges()) return null;
+    const result = await dialog.showOpenDialog(window, { title: 'Open ELMA project', properties: ['openFile'], filters: [{ name: 'ELMA project', extensions: ['json'] }] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    const opened = await projects.open(result.filePaths[0]); draftDirty = false; return opened;
+  });
+  register(channels.updateProject, value => projects.update(value));
+  register(channels.saveProject, value => projects.save(value, async () => {
+    const result = await dialog.showSaveDialog(window, { title: 'Save ELMA project', defaultPath: 'project.elma.json', filters: [{ name: 'ELMA project', extensions: ['json'] }] });
+    return result.canceled ? null : result.filePath ?? null;
+  }));
+  register(channels.detectFfprobe, () => detectFfprobe(), false);
+  if (devUrl) await window.loadURL(devUrl); else await window.loadFile(join(__dirname, '../renderer/index.html'));
+}
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => { if (window) { if (window.isMinimized()) window.restore(); window.focus(); } });
+  app.whenReady().then(createWindow).catch(error => { dialog.showErrorBox('ELMA Studio could not start', String(error)); app.quit(); });
+  app.on('window-all-closed', () => app.quit());
+}
