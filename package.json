@@ -12,7 +12,8 @@
     "start": "node scripts/start.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "test:desktop": "node scripts/desktop-smoke.mjs",
-    "test:preview-desktop": "node scripts/preview-desktop-smoke.mjs"
+    "test:preview-desktop": "node scripts/preview-desktop-smoke.mjs",
+    "test:export-desktop": "node scripts/export-desktop-smoke.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

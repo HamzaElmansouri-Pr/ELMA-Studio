@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, protocol } from 'electron';
 import type { IpcMainInvokeEvent } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { ExportService } from './export.ts';
 import { PreviewService } from './preview.ts';
 import { previewResponse } from './preview-protocol.ts';
 import { z } from 'zod';
@@ -15,6 +16,7 @@ import type { Result } from '../shared/ipc.ts';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'elma-preview', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 const projects = new ProjectService();
+const exports = new ExportService(() => projects.current());
 let previews: PreviewService | undefined;
 let window: BrowserWindow;
 let closing = false;
@@ -71,6 +73,16 @@ async function createWindow() {
       commands = commands.then(async () => { if (await discardChanges()) { closing = true; window.close(); } });
     }
   });
+  register(channels.chooseExport, async value => {
+    const request = RevisionSchema.parse(value), state = projects.current();
+    if (!state || state.sessionId !== request.sessionId || state.project.revision !== request.expectedRevision)
+      throw new ProjectError('STALE_REVISION', 'Project changed. Reopen export settings.');
+    const result = await dialog.showSaveDialog(window, { title: 'Export MP4 video', defaultPath: `${state.project.name.replace(/[^a-zA-Z0-9 _-]/g, '_')}.mp4`, filters: [{ name: 'MP4 video', extensions: ['mp4'] }] });
+    return result.canceled || !result.filePath ? null : exports.destination(result.filePath, request.sessionId);
+  }, false);
+  register(channels.startExport, value => exports.start(value), false);
+  register(channels.exportStatus, value => exports.status(z.uuid().parse(value)), false);
+  register(channels.cancelExport, value => exports.cancel(z.uuid().parse(value)), false);
   register(channels.preview, value => previews!.request(value), false);
   register(channels.cancelPreview, value => previews!.cancel(z.number().int().positive().parse(value)), false);
   register(channels.setDraftDirty, value => { if (typeof value !== 'boolean') throw new ProjectError('INVALID_REQUEST', 'Expected a boolean.'); draftDirty = value; }, false);
@@ -117,4 +129,4 @@ else {
 }
 
 let quitting = false;
-app.on('will-quit', event => { if (previews && !quitting) { event.preventDefault(); quitting = true; void previews.dispose().finally(() => app.quit()); } });
+app.on('will-quit', event => { if (previews && !quitting) { event.preventDefault(); quitting = true; void Promise.all([previews.dispose(), exports.dispose()]).finally(() => app.quit()); } });

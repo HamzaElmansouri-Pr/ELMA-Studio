@@ -3,6 +3,10 @@ import type { DesktopApi } from '../shared/ipc.ts';
 import { channels } from '../shared/ipc.ts';
 
 const api: DesktopApi = {
+  chooseExport: request => ipcRenderer.invoke(channels.chooseExport, request),
+  startExport: request => ipcRenderer.invoke(channels.startExport, request),
+  exportStatus: id => ipcRenderer.invoke(channels.exportStatus, id),
+  cancelExport: id => ipcRenderer.invoke(channels.cancelExport, id),
   preview: request => ipcRenderer.invoke(channels.preview, request),
   cancelPreview: sequence => ipcRenderer.invoke(channels.cancelPreview, sequence),
   edit: request => ipcRenderer.invoke(channels.edit, request),

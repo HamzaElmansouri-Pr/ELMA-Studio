@@ -1,3 +1,4 @@
+import { ExportVideo } from './export.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { TimelinePreview } from './preview.tsx';
@@ -182,6 +183,7 @@ export function Workspace() {
         <button onClick={() => setCreating(true)} disabled={busy}><Icon kind="plus"/>New project</button>
         <button onClick={() => void action(() => window.elma.openProject(), 'Project opened')} disabled={busy}><Icon kind="folder"/>Open</button>
         <button className="primary" onClick={() => void action(async () => (await save())!, 'Project saved')} disabled={busy || !project}><Icon kind="save"/>{busy ? 'Working…' : 'Save project'}</button>
+        <ExportVideo session={session} draftChanged={Boolean(changed)}/>
       </div>
     </header>
     {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss error">×</button></div>}

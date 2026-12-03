@@ -2,7 +2,7 @@
 
 A Linux-first, local-first video editor for technical documentaries.
 
-**ELMA-004C1:** local media import, persistent timeline editing, exact paused-frame preview and real video/audio playback through FFmpeg-generated caches. Final export remains a later step.
+**ELMA-004C2:** local media import, persistent timeline editing, exact paused-frame preview, real video/audio playback and full-timeline H.264/AAC MP4 export through one shared FFmpeg render plan.
 
 ## Linux Mint installation
 
@@ -20,7 +20,7 @@ node node_modules/electron/install.js
 npm run dev
 ```
 
-The explicit Electron installer downloads the pinned desktop binary if npm deferred it. Installation requires network access; project operations work offline. FFprobe is required for media import; FFmpeg is required for thumbnails and timeline preview. Linux Mint coreutils supplies `sha256sum` for asynchronous source hashing. Their binaries come from the system `ffmpeg` package. FFprobe availability is reported asynchronously in the inspector.
+The explicit Electron installer downloads the pinned desktop binary if npm deferred it. Installation requires network access; project operations work offline. FFprobe is required for media import; FFmpeg is required for thumbnails, timeline preview and export. Linux Mint coreutils supplies `sha256sum` for asynchronous source hashing. Their binaries come from the system `ffmpeg` package. FFprobe availability is reported asynchronously in the inspector.
 
 If the local GPU path is unavailable, launch with software video:
 
@@ -40,6 +40,7 @@ npm start -- --software-video
 # Requires a working desktop display, after building:
 npm run test:desktop
 npm run test:preview-desktop
+npm run test:export-desktop
 ```
 
 `npm test` generates tiny real fixtures under a temporary directory and checks all requested media formats, metadata, duplicate handling, missing/unsupported sources, source hashes/mtime, thumbnails and save/reopen. It also checks exact preview frames, VFR timestamps, source offsets, gaps/silence, linked-audio gain, still/segment parity, A/V sync, cancellation and bounded caching, plus timeline insertion, linked edits, locks, overlaps, source ranges, rational timing, undo/redo, schema validation, failed/interrupted saves and stale revisions. Desktop verification launches two real production Electron processes, creates/imports/saves through the UI, verifies native Chromium asset drag/drop, linked pointer move/trim, seek/split/delete, track-lock rejection and button/keyboard undo/redo, then reopens the edited timeline after restart with one deliberately missing fixture, drags all three panel separators, checks minimum window sizing and exercises the sandboxed preload bridge. Only the test process supplies deterministic file chooser answers. Results and screenshot are ignored under `.desktop-test/`; native file-picker interaction still merits manual testing on other desktops.
@@ -72,11 +73,21 @@ Seek with the timeline ruler to request an exact paused frame. Click **Play** to
 
 Playback continues through the next segment after it is rendered/loaded, with an explicit pause at every boundary. This is not seamless or instant playback, even from cache. At 30000/1001 fps a five-second window rounds to 150 whole frames (5.005 seconds); the final segment is shortened. Paused frames come from FFmpeg, not Chromium's approximate media seek. Playback uses the original source timestamps, source in-points and explicit audio clips, so linked sound is not mixed twice. Video gaps are black and audio gaps are silent; disabled tracks produce no media while timeline extent stays stable.
 
-Preview fits the project aspect into a 1280×720 SDR bounding box with even dimensions and letterboxing, preserves source rotation/SAR, converts to limited-range BT.709 matrix output, and rejects HDR. Untagged SDR retains the basic FFmpeg conversion assumptions; this is not a calibrated color-management workflow. No export or additional compositor is implemented.
+Preview fits the project aspect into a 1280×720 SDR bounding box with even dimensions and letterboxing, preserves source rotation/SAR, converts to limited-range BT.709 matrix output, and rejects HDR. Untagged SDR retains the basic FFmpeg conversion assumptions; this is not a calibrated color-management workflow. Export uses the same composition logic at project resolution.
 
 One asynchronous preview worker handles generation. Newer requests cancel obsolete work and remove partial files; session/revision/sequence checks protect publication in both processes. A restricted `elma-preview:` protocol streams only published cache tokens and supports byte ranges. The renderer cannot request arbitrary source paths. The disposable preview cache lives under Electron user-data `cache/previews`, bounded to 256 MiB/128 outputs, with at most four published files pinned. Sources are SHA-256 hashed in a child process; hashes are memoized for unchanged size/mtime within the session, and identities are checked before/after generation. Cache keys include the compiled plan, source hashes and FFmpeg/planner versions. First-time hashing of large originals can add substantial latency. A changed or missing source produces an error rather than reusing its old cache.
 
 Optional format/stream start timestamps extend schema 1 without breaking older projects; missing timestamp metadata is inspected for preview without rewriting project data. Source transitions are mapped on an exact common FFmpeg time base. Exotic clock combinations exceeding FFmpeg's rational-clock limits are rejected explicitly. No reusable proxy is persisted in this step: the requested output window is normalized directly from source timestamps. See [integration evidence and limitations](docs/PREVIEW_INTEGRATION.md).
+
+## Local MP4 export
+
+Click **Export Video**, choose a new output filename through the native save dialog, select a quality preset and click **Start export**. Output uses the complete current timeline at the project's even resolution and exact rational frame rate, with H.264, AAC stereo 48 kHz and limited-range SDR BT.709. Balanced defaults to x264 medium / CRF 20; Draft uses veryfast / CRF 23, High uses slow / CRF 18. These are quality-based presets, not target sizes or mastering guarantees. Apply/reset pending project settings first. Saving is recommended; export uses the current frozen revision, including applied unsaved timeline edits.
+
+The compact dialog shows real FFmpeg progress, elapsed time, validation/publication phases and the completed output path. Close the panel to continue editing or previewing; **Export progress** returns to the running job. Changes after Start do not change its frozen snapshot. Only one export runs at a time. **Cancel export** terminates FFmpeg and removes the partial; normal application exit also cancels it. Progress stays below 100% until validation and publication complete.
+
+Export probes installed encoders and reads original sources, never concatenates preview caches. Sources receive fresh SHA-256 checks before and after rendering, plus import identity checks. Completed media is scanned with FFprobe for frame count, timing, dimensions, color and codecs. A flushed unique sibling partial is published with a no-replace atomic hard link; even a destination created during rendering is preserved. Existing filenames are rejected, including after a native overwrite confirmation: choose a new filename. The output filesystem must support hard links and directory fsync (tested on local Linux storage). Check available space for long exports; the initial 64 MiB free-space check cannot predict CRF output size.
+
+No FFmpeg binaries are bundled. Even project dimensions are required for yuv420p; odd settings fail explicitly. Long/high-resolution projects and external filesystem changes have the limits described in [export evidence](docs/EXPORT_INTEGRATION.md). Export jobs are transient; killing the process or losing power can leave a hidden partial, never an intentionally published incomplete video. The original project and source files are unchanged by export.
 
 ## Projects and recovery
 
@@ -93,6 +104,7 @@ The main process validates all mutations and owns the revision and write queue. 
 - [Implementation roadmap](docs/ROADMAP.md)
 - [Architecture decisions](docs/DECISIONS.md)
 - [Preview benchmark](docs/PREVIEW_BENCHMARK.md)
+- [MP4 export evidence](docs/EXPORT_INTEGRATION.md)
 - [Repository rules](AGENTS.md)
 
 The existing feasibility benchmark and its evidence are preserved. The application reuses its bounded FFmpeg processing and single-video-element playback approach. No accounts, cloud backend or paid APIs are required.

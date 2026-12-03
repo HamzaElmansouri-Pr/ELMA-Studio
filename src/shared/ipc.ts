@@ -1,3 +1,4 @@
+import type { ExportStart, ExportJob, ExportDestination } from './export.ts';
 import type { PreviewRequest, PreviewResult } from './preview.ts';
 import type { EditingCommand } from '../domain/commands.ts';
 import type { ImportIssue } from './media.ts';
@@ -7,6 +8,10 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: { code: str
 export interface ProbeStatus { available: boolean; version: string | null; detail: string }
 export interface ImportResult { session: ProjectSession; imported: number; duplicates: number; issues: ImportIssue[] }
 export interface DesktopApi {
+  chooseExport(request: RevisionRequest): Promise<Result<ExportDestination | null>>;
+  startExport(request: ExportStart): Promise<Result<ExportJob>>;
+  exportStatus(id: string): Promise<Result<ExportJob>>;
+  cancelExport(id: string): Promise<Result<void>>;
   preview(request: PreviewRequest): Promise<Result<PreviewResult>>;
   cancelPreview(sequence: number): Promise<Result<void>>;
   edit(request: { sessionId: string; command: EditingCommand }): Promise<Result<ProjectSession>>;
@@ -23,6 +28,7 @@ export interface DesktopApi {
   detectFfprobe(): Promise<Result<ProbeStatus>>;
 }
 export const channels = {
+  chooseExport: 'export:choose', startExport: 'export:start', exportStatus: 'export:status', cancelExport: 'export:cancel',
   preview: 'preview:request', cancelPreview: 'preview:cancel',
   edit: 'timeline:edit', undo: 'timeline:undo', redo: 'timeline:redo',
   importMedia: 'media:import', thumbnail: 'media:thumbnail', setDraftDirty: 'project:draft', current: 'project:current', newProject: 'project:new', openProject: 'project:open',

@@ -4,17 +4,25 @@ import type { Clip } from '../shared/timeline.ts';
 import type { Time } from '../shared/time.ts';
 import { add, subtract, compare, frameTime, framesFloor, seconds, zero } from '../shared/time.ts';
 import { timelineFrames } from '../shared/preview.ts';
-export const previewPlanVersion = 'elma-preview-1';
+export const previewPlanVersion = 'elma-render-2';
 export const decimal = (t: Time) => seconds(t).toFixed(12);
 const expression = (t: Time) => `(${t.numerator}/${t.denominator})`;
 const sample = (t: Time) => { const value = Number((BigInt(t.numerator) * 48000n * 2n + BigInt(t.denominator)) / (2n * BigInt(t.denominator))); if (!Number.isSafeInteger(value)) throw new ProjectError('INVALID_RANGE', 'Preview sample position exceeds exact integer limits.'); return value; };
 export function compilePreview(input: Project, kind: 'still' | 'segment', frame: number) {
+  return compileTimeline(input, kind, frame);
+}
+export type ExportQuality = 'draft' | 'balanced' | 'high';
+export function compileExport(input: Project, quality: ExportQuality = 'balanced') {
+  return compileTimeline(input, 'export', 0, quality);
+}
+function compileTimeline(input: Project, kind: 'still' | 'segment' | 'export', frame: number, quality: ExportQuality = 'balanced') {
   const project = parseProject(input), fps = project.settings.fps, totalFrames = timelineFrames(project);
   if (!Number.isSafeInteger(frame) || frame < 0 || frame > totalFrames) throw new ProjectError('INVALID_RANGE', 'Preview frame is outside the timeline.');
-  const count = kind === 'still' ? 1 : Math.min(Math.max(1, Math.round(5 * fps.numerator / fps.denominator)), totalFrames - frame);
-  if (count <= 0) throw new ProjectError('END_OF_TIMELINE', 'Move the playhead before the end to play.');
+  const count = kind === 'export' ? totalFrames : kind === 'still' ? 1 : Math.min(Math.max(1, Math.round(5 * fps.numerator / fps.denominator)), totalFrames - frame);
+  if (count <= 0) throw new ProjectError('END_OF_TIMELINE', kind === 'export' ? 'Add enabled clips before exporting an empty timeline.' : 'Move the playhead before the end to play.');
   const start = frameTime(frame, fps), end = frameTime(frame + count, fps), duration = subtract(end, start);
-  const factor = Math.min(1280 / project.settings.width, 720 / project.settings.height);
+  if (kind === 'export' && (project.settings.width % 2 || project.settings.height % 2)) throw new ProjectError('UNSUPPORTED_DIMENSIONS', 'H.264 4:2:0 export requires even project dimensions.');
+  const factor = kind === 'export' ? 1 : Math.min(1280 / project.settings.width, 720 / project.settings.height);
   const width = Math.max(2, Math.round(project.settings.width * factor / 2) * 2), height = Math.max(2, Math.round(project.settings.height * factor / 2) * 2);
   const rate = `${fps.numerator}/${fps.denominator}`, timeline = project.timelines[project.activeTimelineId];
   const clips = Object.values(timeline.clips).filter(c => c.enabled && timeline.tracks[c.trackId].enabled && compare(c.start, end) < 0 && compare(add(c.start, c.duration), start) > 0)
@@ -66,22 +74,30 @@ export function compilePreview(input: Project, kind: 'still' | 'segment', frame:
   }
   black(frame + count - cursor);
   filters.push(`${videoLabels.join('')}concat=n=${videoLabels.length}:v=1:a=0,setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709[v]`);
-  if (kind === 'segment') {
-    const samples = sample(end) - sample(start), audioLabels = ['[silence]'];
-    filters.push(`anullsrc=r=48000:cl=stereo,atrim=end_sample=${samples},asetpts=N/SR/TB[silence]`);
+  if (kind !== 'still') {
+    const samples = sample(end) - sample(start), audioLabels: string[] = []; let audioCursor = 0;
+    // One nonoverlapping audio track needs concatenation, not delay buffers proportional
+    // to the full timeline duration. Explicit silence is generated as a streaming source.
+    const silence = (length: number) => {
+      if (!length) return; const label = `a${audioLabels.length}`;
+      filters.push(`anullsrc=r=48000:cl=stereo,atrim=end_sample=${length},aformat=sample_fmts=fltp,asetpts=N/SR/TB[${label}]`); audioLabels.push(`[${label}]`);
+    };
     for (const clip of clips.filter(c => timeline.tracks[c.trackId].kind === 'audio')) {
       const { left, right } = intersect(clip), target = add(clip.sourceIn, subtract(left, clip.start)), { index, asset } = source(clip, target);
-      const label = `a${audioLabels.length}`, offset = sample(left) - sample(start), length = sample(right) - sample(left), origin = asset.startTime ?? zero;
+      const offset = sample(left) - sample(start), length = sample(right) - sample(left), origin = asset.startTime ?? zero;
+      if (length <= 0) continue;
+      silence(offset - audioCursor); const label = `a${audioLabels.length}`;
       // Only explicit audio clips are mapped; a linked video never mixes audio implicitly.
       filters.push(`[${index}:${clip.source.streamIndex}]atrim=start=${decimal(add(origin, target))},asetpts=PTS-${expression(add(origin, target))}/TB,` +
-        `aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_len=${length},atrim=end_sample=${length},asetpts=N/SR/TB,adelay=${offset}S:all=1[${label}]`);
-      audioLabels.push(`[${label}]`);
+        `aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_len=${length},atrim=end_sample=${length},asetpts=N/SR/TB[${label}]`);
+      audioLabels.push(`[${label}]`); audioCursor = offset + length;
     }
-    filters.push(`${audioLabels.join('')}amix=inputs=${audioLabels.length}:normalize=0:duration=first,atrim=end_sample=${samples},asetpts=N/SR/TB[a]`);
+    silence(samples - audioCursor);
+    filters.push(`${audioLabels.join('')}concat=n=${audioLabels.length}:v=0:a=1,atrim=end_sample=${samples},asetpts=N/SR/TB[a]`);
   }
   args.push('-filter_complex', filters.join(';'), '-map', '[v]');
   if (kind === 'still') args.push('-frames:v', '1', '-threads', '1', '-c:v', 'png', '-f', 'image2');
-  else args.push('-map', '[a]', '-frames:v', String(count), '-c:v', 'libx264', '-threads', '2', '-preset', 'ultrafast', '-crf', '20', '-pix_fmt', 'yuv420p',
+  else args.push('-map', '[a]', '-frames:v', String(count), '-c:v', 'libx264', '-threads', '2', '-preset', kind === 'export' ? ({ draft: 'veryfast', balanced: 'medium', high: 'slow' }[quality]) : 'ultrafast', '-crf', kind === 'export' ? ({ draft: '23', balanced: '20', high: '18' }[quality]) : '20', '-pix_fmt', 'yuv420p',
     '-r', rate, '-video_track_timescale', String(fps.numerator), '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', '-t', decimal(duration), '-movflags', '+faststart', '-f', 'mp4');
   return { args, graph: filters.join(';'), assetIds: [...assetIds].sort(), startFrame: frame, frameCount: count, totalFrames, width, height, duration, fps };
 }
