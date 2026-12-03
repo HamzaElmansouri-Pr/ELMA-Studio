@@ -123,6 +123,7 @@ The main process validates all mutations and owns the revision and write queue. 
 - [MP4 export evidence](docs/EXPORT_INTEGRATION.md)
 - [Multi-track editing evidence](docs/MULTITRACK_EDITING.md)
 - [Multi-track rendering evidence](docs/MULTITRACK_RENDERING.md)
+- [Multi-track preview performance](docs/MULTITRACK_PREVIEW_PERFORMANCE.md)
 - [Repository rules](AGENTS.md)
 
 The existing feasibility benchmark and its evidence are preserved. The application reuses its bounded FFmpeg processing and single-video-element playback approach. No accounts, cloud backend or paid APIs are required.

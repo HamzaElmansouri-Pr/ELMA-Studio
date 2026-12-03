@@ -93,3 +93,19 @@ test('resource admission limits reject expensive transforms/source counts withou
  const f=await setup();t.after(()=>Promise.all([f.service.dispose(),f.exporter.dispose()]));const c=await f.insert(f.green.id,f.v[0]);await f.visual(c.id,0,0,100,45);const s=f.projects.current()!,bytes=JSON.stringify(s.project);assert.match(renderUnsupportedReason(s.project)!,/transformed canvas/);assert.throws(()=>compileExport(s.project),{code:'UNSUPPORTED_RENDER'});assert.equal(JSON.stringify(f.projects.current()!.project),bytes);await f.visual(c.id,0,0,1);
  const project=structuredClone(f.projects.current()!.project),timeline=project.timelines[project.activeTimelineId];for(let i=1;i<33;i++){const id=randomUUID();timeline.clips[id]={...timeline.clips[c.id],id,start:at(i*60)};}assert.match(renderUnsupportedReason(project)!,/32 enabled source clips/);assert.throws(()=>compilePreview(project,'still',0),{code:'UNSUPPORTED_RENDER'});assert.notEqual(previewPlanVersion,'elma-render-2');
 });
+test('transformed still reuse matches repeated decoding for every frame and audio sample',async t=>{
+ const f=await setup(1280,720);t.after(()=>Promise.all([f.service.dispose(),f.exporter.dispose()]));
+ await f.insert(f.video.id,f.v[0],zero,at(60),f.a[0]);
+ const image=await f.insert(f.alpha.id,f.v[2],at(3),at(54));await f.visual(image.id,135,-65,.37,27,.63);
+ // Reference is the previous execution recipe, with the exact same composition
+ // chain and codec settings: repeat the source instead of its transformed frame.
+ for(const kind of ['still','segment','export']as const){
+  const plan=kind==='export'?compileExport(f.projects.current()!.project):compilePreview(f.projects.current()!.project,kind,6);
+  const previous=[...plan.args];for(let i=0;i<previous.length;i++)if(previous[i]==='-pattern_type'){previous.splice(i+2,0,'-loop','1');i+=3;}
+  const graphIndex=previous.indexOf('-filter_complex')+1;assert.match(previous[graphIndex],/loop=loop=-1:size=1:start=0/);previous[graphIndex]=previous[graphIndex].replaceAll('loop=loop=-1:size=1:start=0,','');
+  const ext=kind==='still'?'png':'mp4',before=join(directory,`${kind}-reference.${ext}`),after=join(directory,`${kind}-reuse.${ext}`);
+  await execute('prlimit',['--as=4294967296','--','ffmpeg',...previous,before],{maxBuffer:4*1024*1024});
+  await execute('prlimit',['--as=4294967296','--','ffmpeg',...plan.args,after],{maxBuffer:4*1024*1024});
+  assert.deepEqual(await readFile(after),await readFile(before),`${kind}: byte-identical output across all frames and encoded audio`);
+ }
+});

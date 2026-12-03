@@ -5,7 +5,7 @@ import type { Clip } from '../shared/timeline.ts';
 import type { Time } from '../shared/time.ts';
 import { add, subtract, compare, frameTime, framesFloor, seconds, zero } from '../shared/time.ts';
 import { timelineFrames } from '../shared/preview.ts';
-export const previewPlanVersion = 'elma-render-3';
+export const previewPlanVersion = 'elma-render-4';
 export const decimal = (t: Time) => seconds(t).toFixed(12);
 const BufferByteLength = (value: string) => new TextEncoder().encode(value).byteLength;
 const expression = (t: Time) => `(${t.numerator}/${t.denominator})`;
@@ -40,7 +40,7 @@ function compileTimeline(input: Project, kind: 'still' | 'segment' | 'export', f
     const stream = asset.streams.find(s => s.index === clip.source.streamIndex)!;
     if (['smpte2084', 'arib-std-b67'].includes(stream.colorTransfer ?? '')) throw new ProjectError('UNSUPPORTED_MEDIA', 'HDR preview is not supported.');
     assetIds.add(asset.id);
-    if (asset.kind === 'image') args.push('-f', 'image2', '-pattern_type', 'none', '-loop', '1', '-framerate', rate);
+    if (asset.kind === 'image') args.push('-f', 'image2', '-pattern_type', 'none', '-framerate', rate);
     else args.push('-noaccurate_seek', '-ss', decimal(compare(target, zero) > 0 ? target : zero));
     args.push('-threads', '1', '-protocol_whitelist', 'file', '-i', asset.locator.path);
     return { index: inputIndex++, asset, stream };
@@ -78,7 +78,12 @@ function compileTimeline(input: Project, kind: 'still' | 'segment' | 'export', f
       `scale=w=trunc(iw*sar/2)*2:h=ih,setsar=1,format=rgba,scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2,` +
       `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black@0,scale=${scaledWidth}:${scaledHeight},` +
       (transform.rotation ? `rotate=${angle}:ow=ceil(rotw(${angle})/2)*2:oh=ceil(roth(${angle})/2)*2:c=none,` : '') +
-      `colorchannelmixer=aa=${clip.opacity ?? 1},scale=out_color_matrix=bt709:out_range=tv,format=yuva420p,trim=end_frame=${rightFrame - leftFrame},settb=expr=1/${fps.numerator},setpts=(N+${leftFrame - frame})*${fps.denominator}[${label}]`);
+      `colorchannelmixer=aa=${clip.opacity ?? 1},scale=out_color_matrix=bt709:out_range=tv,format=yuva420p,` +
+      // A still has no changing pixels. Repeat its final transformed frame rather
+      // than decoding/scaling/rotating it again for every output frame. The finite
+      // trim and exact clock below remain identical to moving-video timing.
+      (asset.kind === 'image' ? 'loop=loop=-1:size=1:start=0,' : '') +
+      `trim=end_frame=${rightFrame - leftFrame},settb=expr=1/${fps.numerator},setpts=(N+${leftFrame - frame})*${fps.denominator}[${label}]`);
     filters.push(`[base${layer}][${label}]overlay=x=(W-w)/2+${transform.x * width / project.settings.width}:y=(H-h)/2+${transform.y * height / project.settings.height}:eval=init:format=yuv420:alpha=straight:eof_action=pass:repeatlast=0:enable='gte(t,${leftFrame - frame}*${fps.denominator}/${fps.numerator}-0.000000001)*lt(t,${rightFrame - frame}*${fps.denominator}/${fps.numerator}-0.000000001)'[base${layer + 1}]`);
     layer++;
   }
