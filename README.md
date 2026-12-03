@@ -2,7 +2,7 @@
 
 A Linux-first, local-first video editor for technical documentaries.
 
-**ELMA-005A:** persistent multi-track editing with track management and video/audio properties. Existing single-video/single-audio timelines retain real FFmpeg preview and MP4 export; multi-track rendering is explicitly deferred to ELMA-005B.
+**ELMA-005B:** persistent multi-track editing with real FFmpeg video compositing, audio mixing, static transforms/opacity, gain/fades, exact preview and full-timeline MP4 export from one shared render plan.
 
 ## Linux Mint installation
 
@@ -10,7 +10,7 @@ Tested on Linux Mint 22.3 with Node 22.23.5, Electron 45.6.0 and FFprobe 6.1.1. 
 
 ```bash
 sudo apt update
-sudo apt install -y git ffmpeg
+sudo apt install -y git ffmpeg util-linux
 git clone https://github.com/HamzaElmansouri-Pr/ELMA-Studio.git
 cd ELMA-Studio
 nvm install
@@ -20,7 +20,7 @@ node node_modules/electron/install.js
 npm run dev
 ```
 
-The explicit Electron installer downloads the pinned desktop binary if npm deferred it. Installation requires network access; project operations work offline. FFprobe is required for media import; FFmpeg is required for thumbnails, timeline preview and export. Linux Mint coreutils supplies `sha256sum` for asynchronous source hashing. Their binaries come from the system `ffmpeg` package. FFprobe availability is reported asynchronously in the inspector.
+The explicit Electron installer downloads the pinned desktop binary if npm deferred it. Installation requires network access; project operations work offline. FFprobe is required for media import; FFmpeg is required for thumbnails, timeline preview and export. Linux Mint coreutils supplies `sha256sum` for asynchronous source hashing; util-linux supplies `prlimit` for bounded FFmpeg render workers. FFmpeg and FFprobe come from the system `ffmpeg` package. FFprobe availability is reported asynchronously in the inspector.
 
 If the local GPU path is unavailable, launch with software video:
 
@@ -42,6 +42,7 @@ npm run test:desktop
 npm run test:preview-desktop
 npm run test:export-desktop
 npm run test:multitrack-desktop
+npm run test:multirender-desktop
 ```
 
 `npm test` generates tiny real fixtures under a temporary directory and checks all requested media formats, metadata, duplicate handling, missing/unsupported sources, source hashes/mtime, thumbnails and save/reopen. It also checks exact preview frames, VFR timestamps, source offsets, gaps/silence, linked-audio gain, still/segment parity, A/V sync, cancellation and bounded caching, plus timeline insertion, linked edits, locks, overlaps, source ranges, rational timing, undo/redo, schema validation, failed/interrupted saves and stale revisions. Desktop verification launches two real production Electron processes, creates/imports/saves through the UI, verifies native Chromium asset drag/drop, linked pointer move/trim, seek/split/delete, track-lock rejection and button/keyboard undo/redo, then reopens the edited timeline after restart with one deliberately missing fixture, drags all three panel separators, checks minimum window sizing and exercises the sandboxed preload bridge. Only the test process supplies deterministic file chooser answers. Results and screenshot are ignored under `.desktop-test/`; native file-picker interaction still merits manual testing on other desktops.
@@ -76,7 +77,11 @@ Drop media onto an explicit compatible lane. **Linked audio destination** choose
 
 Select a video clip for X/Y pixel offset, scale, rotation and opacity controls; select audio for gain and fade durations. Apply buttons create validated, undoable commands. Defaults are offset 0/0, scale 1, rotation 0°, opacity 1, gain 0 dB, no fades. Clip gain accepts −60 to +24 dB; fades must be nonnegative and sum to at most the duration. Fade seconds entered in the UI round once to 48 kHz samples; stored times remain exact rationals. A split outside fade windows retains only the original outer fades. Cuts through a fade, or trims leaving insufficient duration for fades, are rejected until fades are adjusted/reset.
 
-**Rendering boundary:** these new properties are stored and editable, but their non-default appearance/sound is not rendered in 005A. Preview/export explicitly refuse active content on multiple video or audio tracks, or active non-default transform, opacity, gain or fades. The guard checks the whole timeline, including content outside a requested preview window. Empty/disabled extra tracks and default properties do not block the old rendering subset. Nothing is silently discarded or flattened. See [multi-track verification](docs/MULTITRACK_EDITING.md).
+**Rendering:** enabled video tracks composite bottom-to-top on black. Every clip is autorotated/SAR-corrected, fitted into a transparent project-aspect canvas, uniformly scaled, rotated clockwise about its center, multiplied by opacity (including existing source alpha), then positioned with X right/Y down offsets in project pixels from the default center. Upper-track gaps and transparent letterboxing reveal lower layers. Preview maps these coordinates into its 720p output. Off-canvas pixels are cropped; no property value is silently clamped.
+
+Enabled audio clips render once on their explicit tracks, with per-clip dB gain and linear sample-grid fades. All tracks sum at 48 kHz stereo with normalization disabled. There is no automatic gain reduction or limiter: a pre-encoder mix above **−1 dBFS sample peak** fails Play/export with a useful error and cleans its partial. Lower clip gain to leave headroom; saved gains are never rewritten. This safety check can reject a previously exportable loud single-track project. It is a sample-peak policy, not a true-peak/loudness mastering guarantee.
+
+**Resource boundary:** active projects are admitted only up to 32 source clips (linked video/audio count separately), a 4096-per-side / 8-megapixel project or transformed canvas, combined 32-megapixel source / 24-megapixel transformed pixel budgets, and a 64 kB filtergraph. Preview upscaling is included in the transform budget. Larger valid projects remain editable/savable but render requests fail explicitly without changing data. Each render worker has a 4 GiB virtual-address cap, one filter thread and two encoder threads; preview and export can run concurrently. See [multi-track render measurements and limits](docs/MULTITRACK_RENDERING.md) and [editing contracts](docs/MULTITRACK_EDITING.md).
 
 ## Timeline preview
 
@@ -117,6 +122,7 @@ The main process validates all mutations and owns the revision and write queue. 
 - [Preview benchmark](docs/PREVIEW_BENCHMARK.md)
 - [MP4 export evidence](docs/EXPORT_INTEGRATION.md)
 - [Multi-track editing evidence](docs/MULTITRACK_EDITING.md)
+- [Multi-track rendering evidence](docs/MULTITRACK_RENDERING.md)
 - [Repository rules](AGENTS.md)
 
 The existing feasibility benchmark and its evidence are preserved. The application reuses its bounded FFmpeg processing and single-video-element playback approach. No accounts, cloud backend or paid APIs are required.

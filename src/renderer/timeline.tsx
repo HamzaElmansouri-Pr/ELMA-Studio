@@ -103,7 +103,7 @@ export function TimelineWorkspace({ session, busy, selected, onSelect, playhead,
       <button disabled={busy || !project} onClick={() => void onEdit({ type: 'addTrack', kind: 'video', name: `Video ${ordered.filter(t => t.kind === 'video').length + 1}` })}>+ Video track</button>
       <button disabled={busy || !project} onClick={() => void onEdit({ type: 'addTrack', kind: 'audio', name: `Audio ${audioTracks.length + 1}` })}>+ Audio track</button>
       <label>Linked audio destination <select aria-label="Linked audio destination" value={targetAudio ?? ''} onChange={e => setAudioTarget(e.target.value)}><option value="" disabled>Add an audio track for linked video</option>{audioTracks.map(t => <option key={t.id} value={t.id}>{t.name}{t.locked ? ' (locked)' : ''}</option>)}</select></label>
-      <span>Video: top layer first · Properties render in ELMA-005B</span>
+      <span>Video: top layer first · Gain preserved · mix ceiling −1 dBFS</span>
     </div>
     <div className="timeline-scroll" ref={scroll} onPointerMove={moved} onPointerUp={released} onPointerCancel={() => { drag.current = null; setGhost(null); }} onLostPointerCapture={() => { drag.current = null; setGhost(null); }} onScroll={event => setScrollX(event.currentTarget.scrollLeft)}>
       <div className="timeline-content" style={{ width: width + 140 }}>
@@ -168,7 +168,7 @@ function ClipProperties({ clip, kind, busy, onEdit }: { clip: Clip; kind: 'video
   const [fades, setFades] = useState({ fadeIn: seconds(clip.fadeIn ?? zero).toFixed(6), fadeOut: seconds(clip.fadeOut ?? zero).toFixed(6) });
   // UI seconds are rounded once to the 48 kHz sample grid; domain times stay exact.
   const fadeTime = (value: string) => time(BigInt(Math.round(Number(value) * 48000)), 48000);
-  return <div className="clip-properties"><p className="setting-note">Stored editing properties. Non-default values require ELMA-005B rendering.</p>
+  return <div className="clip-properties"><p className="setting-note">Rendered in preview and export. Position offsets from center; audio sums without normalization (−1 dBFS ceiling).</p>
     {kind === 'video' ? <form onSubmit={e => { e.preventDefault(); const { opacity, ...transform } = video; void onEdit({ type: 'setTransform', clipId: clip.id, transform, opacity }); }}><fieldset disabled={busy}>
       {(['x', 'y', 'scale', 'rotation', 'opacity'] as const).map(key => <label key={key}>{({ x: 'Position X (px)', y: 'Position Y (px)', scale: 'Scale', rotation: 'Rotation (°)', opacity: 'Opacity' })[key]}<input aria-label={key} type="number" required step="any" min={key === 'scale' ? .01 : key === 'opacity' ? 0 : key === 'rotation' ? -360 : -1000000} max={key === 'scale' ? 100 : key === 'opacity' ? 1 : key === 'rotation' ? 360 : 1000000} value={video[key]} onChange={e => setVideo({ ...video, [key]: Number(e.target.value) })}/></label>)}
       <button type="submit">Apply video properties</button></fieldset></form> : <>

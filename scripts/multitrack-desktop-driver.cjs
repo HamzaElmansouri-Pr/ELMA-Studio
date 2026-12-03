@@ -93,7 +93,7 @@ app.on('browser-window-created',(_,win)=>{
         await js(`document.querySelector('[aria-label="Move B-roll down"]').click()`);await ready();check((await timeline()).trackIds.indexOf(v[2])<(await timeline()).trackIds.indexOf(v[1]),'Track order command');
         // Set video properties through inspector, not editing IPC.
         await select(first.id);await input('[aria-label="x"]',32);await input('[aria-label="scale"]',.6);await input('[aria-label="opacity"]',.75);await click('Apply video properties');await ready();check((await timeline()).clips[first.id].transform.x===32,'Inspector transform applied');
-        await wait(`document.querySelector('.preview-error')?.textContent.includes('005B')`);
+        await wait(`document.querySelector('img.preview-media')?.complete && document.querySelector('img.preview-media')?.naturalWidth>0`);
         // Second video import onto another lane with an explicitly selected audio destination.
         await js(`(()=>{const e=document.querySelector('[aria-label="Linked audio destination"]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,'${a[1]}');e.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.timeline-scroll').scrollTop=0;})()`);await pause(100);
         await dropAsset('.asset-row',v[1]);
@@ -117,13 +117,13 @@ app.on('browser-window-created',(_,win)=>{
         await click('Save project');await wait(`document.querySelector('.statusbar').textContent.includes('Project saved')`);
       }
       const saved=await state(),t=saved.project.timelines[saved.project.activeTimelineId];check(t.trackIds.length===7,'Seven persisted tracks');check(Object.keys(t.clips).length===4,'Independent populated video/audio lanes');check(Object.values(t.clips).some(c=>c.opacity===.75)&&Object.values(t.clips).some(c=>c.gainDb===-6),'Properties survive persistence');
-      check(await js(`document.querySelector('.preview-error').textContent.includes('005B') && document.querySelector('[aria-label="Play preview"]').disabled`),'Unsupported preview is visibly guarded');
-      await click('Export Video');await wait(`document.querySelector('.export-unsupported')?.textContent.includes('005B')`);await click('Choose output location');await wait(`document.querySelector('.export-location p').textContent.includes('unsupported.mp4')`);check(await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Start export').disabled`),'Unsupported export cannot start');await click('Close');
+      await wait(`document.querySelector('img.preview-media')?.complete && !document.querySelector('[aria-label="Play preview"]').disabled`);
+      await click('Export Video');await wait(`!!document.querySelector('.export-dialog')`);await click('Choose output location');await wait(`document.querySelector('.export-location p').textContent.includes('unsupported.mp4')`);await wait(`!Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Start export').disabled`);await click('Close');
       // Explicit vertical/horizontal scroll and zoom remain functional.
       await js(`document.querySelector('.timeline-scroll').scrollTop=0;document.querySelector('[aria-label="Zoom in"]').click()`);await pause(150);await js(`document.querySelector('.timeline-scroll').scrollLeft=200`);await pause(100);check(await js(`document.querySelector('.timeline-scroll').scrollLeft===200`),'Horizontal timeline scrolling');
       writeFileSync(join(output,phase+'-workspace.png'),(await contents.capturePage()).toPNG());
       if(phase==='reopen')check(JSON.stringify(saved.project)===JSON.stringify(JSON.parse(readFileSync(file,'utf8'))),'Saved/reopened project exactly preserved');
-      writeFileSync(join(output,phase+'.json'),JSON.stringify({pass:true,phase,electron:process.versions.electron,tracks:t.trackIds.length,clips:Object.keys(t.clips).length,revision:saved.project.revision,checks:['native cross-track drag','linked atomic times','undo/redo','track rename/reorder/remove','inspector transform/opacity/gain/fades','explicit linked audio destination','locked destination rejection','preview/export guard','save/reopen','vertical/horizontal scrolling and zoom']},null,2));
+      writeFileSync(join(output,phase+'.json'),JSON.stringify({pass:true,phase,electron:process.versions.electron,tracks:t.trackIds.length,clips:Object.keys(t.clips).length,revision:saved.project.revision,checks:['native cross-track drag','linked atomic times','undo/redo','track rename/reorder/remove','inspector transform/opacity/gain/fades','explicit linked audio destination','locked destination rejection','multi-track preview/export available','save/reopen','vertical/horizontal scrolling and zoom']},null,2));
       contents.debugger.detach();clearInterval(monitor);console.log('MULTITRACK DESKTOP PASS',phase);app.exit(0);
     }catch(error){clearInterval(monitor);console.error(error);console.error(await js('document.body.innerText'));writeFileSync(join(output,'failure.png'),(await contents.capturePage()).toPNG());app.exit(1);}
   });

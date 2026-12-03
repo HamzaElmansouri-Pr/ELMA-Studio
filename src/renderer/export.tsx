@@ -38,7 +38,7 @@ export function ExportVideo({ session, draftChanged }: { session: ProjectSession
     {visible && <div className="modal-backdrop export-backdrop"><section className="new-project export-dialog" role="dialog" aria-modal="true" aria-labelledby="export-title">
       <div className="section-label">LOCAL MP4 EXPORT</div><h1 id="export-title">Export your timeline.</h1>
       <p>{settings?.width} × {settings?.height} · {settings?.fps.numerator}/{settings?.fps.denominator} fps · SDR BT.709<br/>H.264 · AAC stereo · 48 kHz</p>
-      <p>Start freezes the current timeline revision. You can close this panel and continue editing.</p>
+      <p>Start freezes the current timeline revision. You can close this panel and continue editing. Audio sums without normalization; mixes above −1 dBFS are rejected.</p>
       {unsupported && <p role="alert" className="export-unsupported">{unsupported}</p>}
       {draftChanged && <p role="alert">Apply or reset pending project settings before starting export.</p>}
       <label>Quality<select aria-label="Export quality" disabled={active || pending} value={quality} onChange={e => setQuality(e.target.value as typeof quality)}><option value="draft">Draft — faster, CRF 23</option><option value="balanced">Balanced — CRF 20</option><option value="high">High — CRF 18</option></select></label>

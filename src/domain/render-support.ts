@@ -1,13 +1,28 @@
 import type { Project } from '../shared/project.ts';
-import { compare, zero } from '../shared/time.ts';
-// Conservative whole-timeline guard shared by preview/export. Empty or disabled
-// extra tracks are harmless; active content on multiple tracks requires 005B.
+// Conservative whole-project admission limits, checked in the UI and host. Values
+// remain valid project data; expensive recipes are rejected, never clamped/migrated.
 export function renderUnsupportedReason(project: Project): string | null {
   const timeline = project.timelines[project.activeTimelineId];
   const clips = Object.values(timeline.clips).filter(c => c.enabled && timeline.tracks[c.trackId].enabled);
-  for (const kind of ['video', 'audio']) if (new Set(clips.filter(c => timeline.tracks[c.trackId].kind === kind).map(c => c.trackId)).size > 1)
-    return 'Multi-track preview/export rendering is not yet supported (ELMA-005B). Disable extra populated tracks or return content to one video and one audio track.';
-  if (clips.some(c => c.opacity !== undefined && c.opacity !== 1 || c.transform && (c.transform.x !== 0 || c.transform.y !== 0 || c.transform.scale !== 1 || c.transform.rotation !== 0) || c.gainDb !== undefined && c.gainDb !== 0 || compare(c.fadeIn ?? zero, zero) !== 0 || compare(c.fadeOut ?? zero, zero) !== 0))
-    return 'Multi-track rendering and video/audio properties are not yet supported (ELMA-005B). Reset active transforms, opacity, gain and fades to defaults to preview/export.';
+  if (clips.length > 32) return 'Render limit: at most 32 enabled source clips per project. Reduce clip count before preview/export.';
+  if (project.settings.width > 4096 || project.settings.height > 4096 || project.settings.width * project.settings.height > 8388608)
+    return 'Render limit: project canvas must fit 4096 pixels per side and 8 megapixels. Choose a smaller project format.';
+  const previewFactor = Math.min(1280 / project.settings.width, 720 / project.settings.height);
+  const canvasWidth = Math.max(project.settings.width, Math.round(project.settings.width * previewFactor / 2) * 2);
+  const canvasHeight = Math.max(project.settings.height, Math.round(project.settings.height * previewFactor / 2) * 2);
+  let decodedPixels = 0, canvasPixels = 0;
+  for (const clip of clips.filter(c => timeline.tracks[c.trackId].kind === 'video')) {
+    const stream = project.mediaAssets[clip.source.assetId].streams.find(s => s.index === clip.source.streamIndex)!;
+    decodedPixels += (stream.width ?? 0) * (stream.height ?? 0);
+    const t = clip.transform ?? { x: 0, y: 0, scale: 1, rotation: 0 }, a = t.rotation * Math.PI / 180;
+    const w = Math.max(2, Math.round(canvasWidth * t.scale / 2) * 2), h = Math.max(2, Math.round(canvasHeight * t.scale / 2) * 2);
+    const rw = Math.ceil((Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) / 2) * 2;
+    const rh = Math.ceil((Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))) / 2) * 2;
+    if (rw > 4096 || rh > 4096 || rw * rh > 8388608)
+      return 'Render limit: transformed canvas exceeds 4096 pixels per side or 8 megapixels. Reduce scale/rotation or project resolution; saved properties were not changed.';
+    canvasPixels += rw * rh;
+  }
+  if (decodedPixels > 33554432 || canvasPixels > 25165824)
+    return 'Render limit: combined source/transform pixel budget exceeded (32/24 megapixels). Reduce active visual clips or source resolution.';
   return null;
 }

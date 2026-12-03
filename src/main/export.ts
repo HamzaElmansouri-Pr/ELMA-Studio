@@ -1,3 +1,4 @@
+import { renderTimeline } from './render-process.ts';
 import { randomUUID, createHash } from 'node:crypto';
 import { dirname, basename, join, extname, resolve } from 'node:path';
 import { lstat, stat, statfs, open, link, unlink } from 'node:fs/promises';
@@ -6,7 +7,7 @@ import { parseProject, ProjectError } from '../shared/project.ts';
 import type { Project, ProjectSession } from '../shared/project.ts';
 import { ExportStartSchema } from '../shared/export.ts';
 import type { ExportJob, ExportDestination } from '../shared/export.ts';
-import { runMediaProcess } from './preview.ts';
+import { runMediaProcess } from './media-process.ts';
 import { sourceIdentity, probeMedia } from './media.ts';
 import { zero, seconds } from '../shared/time.ts';
 
@@ -78,11 +79,9 @@ export class ExportService {
       const disk = await statfs(dirname(job.path)); if (disk.bavail * disk.bsize < 64 * 1024 * 1024) throw new ProjectError('DISK_SPACE', 'At least 64 MiB of free output space is required.');
       // Reserve a private sibling. FFmpeg opens only this unpredictable, exclusively-created path.
       const reservation = await open(temporary, 'wx', 0o600); await reservation.close(); this.check(signal);
-      job.phase = 'Rendering frozen timeline'; const renderStart = performance.now(); let buffer = '';
-      await runMediaProcess('ffmpeg', [...plan.args, '-progress', 'pipe:1', '-nostats', temporary], signal, 24 * 3600000, chunk => {
-        buffer += chunk; if (buffer.length > 65536) buffer = buffer.slice(-65536);
-        const lines = buffer.split('\n'); buffer = lines.pop()!;
-        for (const line of lines) { const match = /^out_time_us=(\d+)$/.exec(line); if (match) job.progress = Math.max(job.progress, Math.min(99, Number(match[1]) / (seconds(plan.duration) * 10000))); }
+      job.phase = 'Rendering frozen timeline'; const renderStart = performance.now();
+      await renderTimeline(plan.args, temporary, signal, 24 * 3600000, microseconds => {
+        job.progress = Math.max(job.progress, Math.min(99, microseconds / (seconds(plan.duration) * 10000)));
       });
       job.renderMs = performance.now() - renderStart; job.phase = 'Validating output and sources';
       const raw = JSON.parse(await runMediaProcess('ffprobe', ['-v', 'error', '-count_frames', '-show_streams', '-show_format', '-of', 'json', '-i', temporary], signal, 24 * 3600000));
