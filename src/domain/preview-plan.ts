@@ -19,12 +19,13 @@ export function compileExport(input: Project, quality: ExportQuality = 'balanced
 }
 function compileTimeline(input: Project, kind: 'still' | 'segment' | 'export', frame: number, quality: ExportQuality = 'balanced') {
   const project = parseProject(input);
-  const unsupported = renderUnsupportedReason(project); if (unsupported) throw new ProjectError('UNSUPPORTED_RENDER', unsupported);
   const fps = project.settings.fps, totalFrames = timelineFrames(project);
   if (!Number.isSafeInteger(frame) || frame < 0 || frame > totalFrames) throw new ProjectError('INVALID_RANGE', 'Preview frame is outside the timeline.');
   const count = kind === 'export' ? totalFrames : kind === 'still' ? 1 : Math.min(Math.max(1, Math.round(5 * fps.numerator / fps.denominator)), totalFrames - frame);
   if (count <= 0) throw new ProjectError('END_OF_TIMELINE', kind === 'export' ? 'Add enabled clips before exporting an empty timeline.' : 'Move the playhead before the end to play.');
   const start = frameTime(frame, fps), end = frameTime(frame + count, fps), duration = subtract(end, start);
+  const unsupported = renderUnsupportedReason(project, kind === 'export' ? undefined : { start, end, still: kind === 'still' });
+  if (unsupported) throw new ProjectError('UNSUPPORTED_RENDER', unsupported);
   if (kind === 'export' && (project.settings.width % 2 || project.settings.height % 2)) throw new ProjectError('UNSUPPORTED_DIMENSIONS', 'H.264 4:2:0 export requires even project dimensions.');
   const factor = kind === 'export' ? 1 : Math.min(1280 / project.settings.width, 720 / project.settings.height);
   const width = Math.max(2, Math.round(project.settings.width * factor / 2) * 2), height = Math.max(2, Math.round(project.settings.height * factor / 2) * 2);

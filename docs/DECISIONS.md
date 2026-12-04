@@ -68,3 +68,27 @@ FreeCut extraction or second rendering engine is justified by that accounting
 error. Hardware playback, arbitrary footage, VFR mapping, device presentation and
 concurrent workloads retain their documented limits. No future roadmap code is
 implemented by this evidence update.
+
+## ELMA-005D evidence — bounded long-documentary rendering
+
+Retain ADR-003's shared compiler and one continuous full-timeline export. The
+64-clip, 180.18-second documentary exposed a whole-project admission check that
+blocked seven-input preview windows, and an independent worker virtual-address
+reservation failure. A previously admitted 21-clip control exported the same
+1080p timeline duration, supporting a bounded single-pass experiment before
+introducing segmented-export timing/codec seams.
+
+Preview admission now counts only intersecting inputs (32 maximum; stills omit
+audio). Full exports admit at most 64 inputs and 64 MiPixels of transformed
+canvases, while preserving the 32 MiPixel source sum, per-canvas dimensions,
+64 kB graph, audio-headroom, source verification and 4 GiB worker address limit.
+These are separate invocation budgets, not an unbounded active-track promise.
+No rendering filters, source timing, mixing or codec semantics changed.
+
+With 64 inputs, the unmodified worker failed near 3.96 GiB reserved address space
+at only 104 MiB RSS. Limiting glibc allocator arenas to two in that worker allowed
+the complete export under the same address cap. This is Linux/glibc evidence,
+not a cross-platform memory guarantee. The detailed baseline, decoded-output
+checks, limits and reproduction commands are in
+[LONG_DOCUMENTARY_ACCEPTANCE.md](LONG_DOCUMENTARY_ACCEPTANCE.md). Historical
+ELMA-005B and PERF reports remain unchanged.

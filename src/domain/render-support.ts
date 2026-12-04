@@ -1,10 +1,14 @@
+import { add, compare } from '../shared/time.ts';
+import type { Time } from '../shared/time.ts';
 import type { Project } from '../shared/project.ts';
-// Conservative whole-project admission limits, checked in the UI and host. Values
-// remain valid project data; expensive recipes are rejected, never clamped/migrated.
-export function renderUnsupportedReason(project: Project): string | null {
+// Admission bounds actual invocation inputs, not unrelated timeline regions.
+// Single-pass export retains a separate measured graph/pixel/input ceiling.
+// Editable data is never clamped or migrated to meet rendering limits.
+export function renderUnsupportedReason(project: Project, window?: { start: Time; end: Time; still?: boolean }): string | null {
   const timeline = project.timelines[project.activeTimelineId];
-  const clips = Object.values(timeline.clips).filter(c => c.enabled && timeline.tracks[c.trackId].enabled);
-  if (clips.length > 32) return 'Render limit: at most 32 enabled source clips per project. Reduce clip count before preview/export.';
+  const clips = Object.values(timeline.clips).filter(c => c.enabled && timeline.tracks[c.trackId].enabled && (!window || compare(c.start, window.end) < 0 && compare(add(c.start, c.duration), window.start) > 0 && (!window.still || timeline.tracks[c.trackId].kind === 'video')));
+  const inputLimit = window ? 32 : 64, transformBudget = window ? 25165824 : 67108864;
+  if (clips.length > inputLimit) return `Render limit: at most ${inputLimit} source clip inputs per ${window ? 'requested preview window' : 'single-pass export'}. Simplify dense cuts/layers${window ? ' in this region' : ' or split the project'}; no clips were skipped.`;
   if (project.settings.width > 4096 || project.settings.height > 4096 || project.settings.width * project.settings.height > 8388608)
     return 'Render limit: project canvas must fit 4096 pixels per side and 8 megapixels. Choose a smaller project format.';
   const previewFactor = Math.min(1280 / project.settings.width, 720 / project.settings.height);
@@ -22,7 +26,7 @@ export function renderUnsupportedReason(project: Project): string | null {
       return 'Render limit: transformed canvas exceeds 4096 pixels per side or 8 megapixels. Reduce scale/rotation or project resolution; saved properties were not changed.';
     canvasPixels += rw * rh;
   }
-  if (decodedPixels > 33554432 || canvasPixels > 25165824)
-    return 'Render limit: combined source/transform pixel budget exceeded (32/24 megapixels). Reduce active visual clips or source resolution.';
+  if (decodedPixels > 33554432 || canvasPixels > transformBudget)
+    return `Render limit: combined source/transform pixel budget exceeded (32/${window ? 24 : 64} megapixels) for this invocation. Reduce source resolution, scale, or the number of retained visual clips.`;
   return null;
 }

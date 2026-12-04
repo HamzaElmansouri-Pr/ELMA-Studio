@@ -16,7 +16,11 @@
     "test:export-desktop": "node scripts/export-desktop-smoke.mjs",
     "test:multitrack-desktop": "node scripts/multitrack-desktop-smoke.mjs",
     "test:multirender-desktop": "node scripts/multirender-desktop-smoke.mjs",
-    "test:documentary-desktop": "node scripts/documentary-desktop-smoke.mjs"
+    "test:documentary-desktop": "node scripts/documentary-desktop-smoke.mjs",
+    "test:long-documentary": "node --experimental-strip-types scripts/long-documentary.mts",
+    "test:long-documentary-verify": "node --experimental-strip-types scripts/long-documentary-verify.mts",
+    "test:long-documentary-safety": "node --experimental-strip-types scripts/long-documentary-safety.mts",
+    "test:long-documentary-desktop": "env -u ELECTRON_RUN_AS_NODE ELMA_LONG_PHASE=acceptance electron scripts/long-documentary-desktop.cjs --software-video"
   },
   "dependencies": {
     "react": "19.3.1",

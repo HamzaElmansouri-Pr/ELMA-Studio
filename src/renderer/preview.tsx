@@ -1,3 +1,4 @@
+import { frameTime } from '../shared/time.ts';
 import { renderUnsupportedReason } from '../domain/render-support.ts';
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectSession } from '../shared/project.ts';
@@ -10,7 +11,7 @@ export function TimelinePreview({ session, frame, onSeek }: { session: ProjectSe
   const video = useRef<HTMLVideoElement>(null), active = useRef(0), wantsPlay = useRef(false), cursor = useRef(frame);
   const current = useRef(session); current.current = session;
   const total = session ? timelineFrames(session.project) : 0, fps = session ? session.project.settings.fps.numerator / session.project.settings.fps.denominator : 30;
-  const unsupported = session ? renderUnsupportedReason(session.project) : null;
+  const unsupported = session ? renderUnsupportedReason(session.project, { start: frameTime(frame, session.project.settings.fps), end: frameTime(frame + 1, session.project.settings.fps), still: true }) : null;
   const valid = !unsupported && result && result.sessionId === session?.sessionId && result.revision === session.project.revision && (result.kind === 'still' ? result.startFrame === Math.min(frame, total) : playing && frame === cursor.current);
   async function request(kind: 'still' | 'segment', position: number) {
     const state = current.current; if (!state) return;
