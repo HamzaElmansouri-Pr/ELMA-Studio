@@ -1,0 +1,10 @@
+import {execFile} from 'node:child_process';import {promisify} from 'node:util';import{mkdir,copyFile,readFile,writeFile}from'node:fs/promises';import{createHash}from'node:crypto';import{resolve,join}from'node:path';
+const exec=promisify(execFile),d=resolve('.desktop-test/release-acceptance');await mkdir(d,{recursive:true});const ff=async args=>exec('ffmpeg',['-v','error','-y',...args]);
+for(const[key,name]of [['ELMA_REMOTION_A','scene-a.mp4'],['ELMA_REMOTION_B','scene-b.mp4']]){if(!process.env[key])throw Error('Supply two existing Remotion renders through '+key);await copyFile(process.env[key],join(d,name));}
+await ff(['-f','lavfi','-i','testsrc2=size=640x360:rate=25:duration=150','-f','lavfi','-i','sine=frequency=700:sample_rate=48000:duration=150','-filter:a','volume=0.1','-c:v','libx264','-threads','1','-preset','ultrafast','-crf','24','-pix_fmt','yuv420p','-g','25','-c:a','aac','-ac','2',join(d,'camera.mp4')]);
+await ff(['-f','lavfi','-i','testsrc=size=480x270:rate=24:duration=8','-c:v','libx264','-threads','1','-pix_fmt','yuv420p',join(d,'overlay.mp4')]);
+await ff(['-f','lavfi','-i','color=yellow:s=320x180','-frames:v','1','-threads','1',join(d,'evidence.png')]);
+const narration=('This is an original synthetic documentary acceptance narration. We examine the evidence, demonstrate the process, and compare the conclusion with the source. ').repeat(25);await ff(['-f','lavfi','-i',`flite=text='${narration}':voice=slt`,'-af','volume=0.4,apad,atrim=duration=150','-ac','2','-ar','48000',join(d,'narration.wav')]);
+await ff(['-f','lavfi','-i','aevalsrc=0.025*(sin(2*PI*220*t)+0.5*sin(2*PI*330*t)):s=48000:d=150','-ac','2',join(d,'music.wav')]);
+await ff(['-f','lavfi','-i','sine=frequency=880:sample_rate=48000:duration=2','-af','volume=0.2','-ac','2',join(d,'cue.wav')]);
+const files=['camera.mp4','overlay.mp4','evidence.png','narration.wav','music.wav','cue.wav','scene-a.mp4','scene-b.mp4'];await writeFile(join(d,'sources.json'),JSON.stringify(Object.fromEntries(await Promise.all(files.map(async f=>[f,createHash('sha256').update(await readFile(join(d,f))).digest('hex')]))),null,2));console.log('FIXTURE READY');
