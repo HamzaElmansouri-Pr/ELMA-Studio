@@ -698,3 +698,9 @@ fieldset {
 .marker-details label { display:block; margin:8px 0; }
 .marker-details input,.marker-details textarea { width:100%; box-sizing:border-box; background:#171b22; color:#dbe1ec; border:1px solid #343b48; padding:6px; }
 .relink-button { width:100%; margin:6px 0 12px; }
+
+.remotion-import-button { width: 100%; margin-top: 8px; }
+.remotion-import { max-height: calc(100vh - 40px); overflow: auto; }
+.remotion-import > label { display: grid; gap: 6px; margin-top: 12px; color: #aab3c1; font-size: 12px; }
+.remotion-import input, .remotion-import textarea { width: 100%; min-width: 0; }
+.remotion-import textarea { min-height: 64px; resize: vertical; }

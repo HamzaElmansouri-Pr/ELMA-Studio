@@ -92,3 +92,15 @@ not a cross-platform memory guarantee. The detailed baseline, decoded-output
 checks, limits and reproduction commands are in
 [LONG_DOCUMENTARY_ACCEPTANCE.md](LONG_DOCUMENTARY_ACCEPTANCE.md). Historical
 ELMA-005B and PERF reports remain unchanged.
+
+## ELMA-006A evidence — rendered Remotion media only
+
+ADR-005's first phase uses ordinary probed/hashed MP4 MediaAssets with additive,
+optional user-supplied Remotion provenance. Import, linked timeline edits,
+thumbnails, source refresh, persistence, preview and export reuse the existing
+pipeline. Provenance is attribution, not a claim that FFprobe identifies the
+originating application. Changed-content refresh retains references and requires
+the existing explicit confirmation; a stale render timestamp is removed.
+No Remotion source code, runtime, npm installation or second renderer is involved.
+[Scene asset verification](REMOTION_SCENE_ASSETS.md) records the real local render
+fixture, its test derivatives, decoded correctness and Electron evidence.

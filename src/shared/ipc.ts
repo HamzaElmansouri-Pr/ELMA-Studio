@@ -1,7 +1,7 @@
 import type { ExportStart, ExportJob, ExportDestination } from './export.ts';
 import type { PreviewRequest, PreviewResult } from './preview.ts';
 import type { EditingCommand } from '../domain/commands.ts';
-import type { ImportIssue } from './media.ts';
+import type { ImportIssue, RemotionMetadata } from './media.ts';
 import type { ProjectInput, ProjectSession, RevisionRequest } from './project.ts';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } };
@@ -18,6 +18,7 @@ export interface DesktopApi {
   undo(request: RevisionRequest): Promise<Result<ProjectSession>>;
   redo(request: RevisionRequest): Promise<Result<ProjectSession>>;
   relinkMedia(request: RevisionRequest & { assetId: string }): Promise<Result<ProjectSession>>;
+  importRemotionRender(request: RevisionRequest & { metadata: RemotionMetadata }): Promise<Result<ImportResult>>;
   importMedia(request: RevisionRequest): Promise<Result<ImportResult>>;
   thumbnail(request: { sessionId: string; assetId: string }): Promise<Result<string | null>>;
   current(): Promise<Result<ProjectSession | null>>;
@@ -32,6 +33,6 @@ export const channels = {
   chooseExport: 'export:choose', startExport: 'export:start', exportStatus: 'export:status', cancelExport: 'export:cancel',
   preview: 'preview:request', cancelPreview: 'preview:cancel',
   edit: 'timeline:edit', undo: 'timeline:undo', redo: 'timeline:redo',
-  relinkMedia: 'media:relink', importMedia: 'media:import', thumbnail: 'media:thumbnail', setDraftDirty: 'project:draft', current: 'project:current', newProject: 'project:new', openProject: 'project:open',
+  importRemotionRender: 'media:import-remotion', relinkMedia: 'media:relink', importMedia: 'media:import', thumbnail: 'media:thumbnail', setDraftDirty: 'project:draft', current: 'project:current', newProject: 'project:new', openProject: 'project:open',
   updateProject: 'project:update', saveProject: 'project:save', detectFfprobe: 'environment:ffprobe',
 } as const;

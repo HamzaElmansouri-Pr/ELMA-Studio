@@ -18,7 +18,7 @@ const rawStream = z.object({ index: z.number().int().nonnegative(), codec_type: 
   tags: z.object({ rotate: z.string().optional() }).optional(), side_data_list: z.array(z.object({ rotation: z.number().optional() })).optional(),
   disposition: z.object({ attached_pic: z.number().optional() }).optional(),
 });
-const probeSchema = z.object({ streams: z.array(rawStream).max(64), format: z.object({ format_name: z.string(), start_time: z.string().optional(), duration: z.string().optional() }) });
+const probeSchema = z.object({ streams: z.array(rawStream).max(64), format: z.object({ format_name: z.string(), tags: z.object({ major_brand: z.string().optional() }).optional(), start_time: z.string().optional(), duration: z.string().optional() }) });
 function gcd(a: bigint, b: bigint): bigint { return b ? gcd(b, a % b) : a; }
 function rational(value?: string): Rational | null {
   if (!value) return null;
@@ -83,7 +83,7 @@ export async function probeMedia(file: string, binary = 'ffprobe', timeout = 100
   const after = await sourceIdentity(path);
   if (JSON.stringify(identity) !== JSON.stringify(after)) throw new ProjectError('SOURCE_CHANGED', 'Source changed during inspection. Try importing again.');
   return MediaAssetSchema.parse({ id: randomUUID(), kind: image ? 'image' : video ? 'video' : 'audio', label: basename(path),
-    locator: { kind: 'external', path }, identity, format: raw.format.format_name,
+    locator: { kind: 'external', path }, identity, ...(raw.format.tags?.major_brand ? { containerBrand: raw.format.tags.major_brand } : {}), format: raw.format.format_name,
     ...(timestamp(raw.format.start_time) ? { startTime: timestamp(raw.format.start_time)! } : {}),
     duration: image ? null : rational(raw.format.duration) ?? streams.find(s => s.duration)?.duration ?? null, streams,
     availability: { status: 'online', detail: 'Inspected by local FFprobe.' }, derived: {} });

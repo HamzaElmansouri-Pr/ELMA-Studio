@@ -20,7 +20,10 @@
     "test:long-documentary": "node --experimental-strip-types scripts/long-documentary.mts",
     "test:long-documentary-verify": "node --experimental-strip-types scripts/long-documentary-verify.mts",
     "test:long-documentary-safety": "node --experimental-strip-types scripts/long-documentary-safety.mts",
-    "test:long-documentary-desktop": "env -u ELECTRON_RUN_AS_NODE ELMA_LONG_PHASE=acceptance electron scripts/long-documentary-desktop.cjs --software-video"
+    "test:long-documentary-desktop": "env -u ELECTRON_RUN_AS_NODE ELMA_LONG_PHASE=acceptance electron scripts/long-documentary-desktop.cjs --software-video",
+    "test:remotion-fixture": "node scripts/remotion-fixture.mjs",
+    "test:remotion": "node --experimental-strip-types --test tests/remotion.test.ts",
+    "test:remotion-desktop": "env -u ELECTRON_RUN_AS_NODE electron scripts/remotion-desktop.cjs --software-video"
   },
   "dependencies": {
     "react": "19.3.1",

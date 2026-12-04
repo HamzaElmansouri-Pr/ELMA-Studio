@@ -103,6 +103,10 @@ async function createWindow() {
     const choice = await dialog.showMessageBox(window, { type: 'warning', title: 'Confirm source replacement', message: 'Replacement content differs or the original content cannot be verified.', detail: `Existing clips keep their stream indices, in-points and timing. Review both sources before replacing.\n\nOLD SOURCE\n${sourceDescription(original)}\n\nNEW SOURCE\n${sourceDescription(replacement)}`, buttons: ['Cancel', 'Replace source'], defaultId: 0, cancelId: 0, noLink: true });
     return choice.response === 1;
   }));
+  register(channels.importRemotionRender, value => projects.importRemotionRender(value, async () => {
+    const result = await dialog.showOpenDialog(window, { title: 'Import Remotion Render', properties: ['openFile'], filters: [{ name: 'Rendered MP4', extensions: ['mp4'] }] });
+    return result.canceled ? [] : result.filePaths.slice(0, 1);
+  }));
   register(channels.importMedia, async value => {
     const request = RevisionSchema.parse(value);
     return projects.importMedia(request, async () => {

@@ -1,3 +1,6 @@
+import { remotionAsset } from './remotion.ts';
+import { RemotionMetadataSchema } from '../shared/media.ts';
+import type { RemotionMetadata } from '../shared/media.ts';
 import { hashAsset } from './relink.ts';
 import { validateRelink } from '../domain/relink.ts';
 import { randomUUID } from 'node:crypto';
@@ -61,7 +64,11 @@ export class ProjectService {
       return this.current()!;
     });
   }
-  importMedia(value: unknown, chooseFiles: () => Promise<string[]>) {
+  importRemotionRender(value: unknown, chooseFiles: () => Promise<string[]>) {
+    const request = RevisionSchema.extend({ metadata: RemotionMetadataSchema }).parse(value);
+    return this.importMedia({ sessionId: request.sessionId, expectedRevision: request.expectedRevision }, chooseFiles, request.metadata);
+  }
+  importMedia(value: unknown, chooseFiles: () => Promise<string[]>, remotion?: RemotionMetadata) {
     return this.queue(async () => {
       const state = this.checked(value), files = await chooseFiles();
       if (files.length > 100) throw new ProjectError('IMPORT_LIMIT', 'Import at most 100 files at a time.');
@@ -69,13 +76,15 @@ export class ProjectService {
       let imported = 0, duplicates = 0;
       for (const file of files) {
         try {
-          const asset = await hashAsset(await probeMedia(file));
+          const inspected = await hashAsset(await probeMedia(file));
+          const asset = remotion ? remotionAsset(inspected, remotion) : inspected;
           const duplicate = Object.values(mediaAssets).find(existing => existing.locator.path === asset.locator.path &&
             existing.identity.size === asset.identity.size && existing.identity.mtimeMs === asset.identity.mtimeMs &&
             (!existing.contentHash || existing.contentHash === asset.contentHash));
           if (duplicate) {
+            if (remotion && !duplicate.contentHash) throw new ProjectError('RELINK_REQUIRED', 'This existing asset has no recorded content hash. Use Relink source to confirm its content before adding Remotion attribution.');
             duplicates++;
-            mediaAssets[duplicate.id] = { ...duplicate, availability: asset.availability };
+            mediaAssets[duplicate.id] = remotion ? remotionAsset({ ...duplicate, contentHash: asset.contentHash, availability: asset.availability }, { ...RemotionMetadataSchema.strip().parse(duplicate.provenance ?? {}), ...remotion }) : { ...duplicate, availability: asset.availability };
           } else {
             for (const existing of Object.values(mediaAssets)) if (existing.locator.path === asset.locator.path)
               mediaAssets[existing.id] = { ...existing, availability: { status: 'unsupported', detail: 'Source changed since import. A new asset records the inspected replacement.' } };
@@ -100,6 +109,10 @@ export class ProjectService {
       if (!original) throw new ProjectError('MISSING_ASSET', 'Select an existing asset.');
       const file = await chooseFile(); if (!file) return this.current()!;
       let replacement = { ...await hashAsset(await probeMedia(file)), id: original.id };
+      if (original.provenance?.provider === 'remotion') {
+        const { provider: _provider, sourceRenderPath: _path, renderedAt, ...metadata } = original.provenance;
+        replacement = remotionAsset(replacement, { ...metadata, ...(original.contentHash === replacement.contentHash && renderedAt ? { renderedAt } : {}) });
+      }
       validateRelink(state.project, original.id, replacement);
       // A hash computed now cannot prove the historical content of an old
       // unhashed asset, even if its size/mtime still match. Ask explicitly.

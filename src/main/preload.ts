@@ -13,6 +13,7 @@ const api: DesktopApi = {
   undo: request => ipcRenderer.invoke(channels.undo, request),
   redo: request => ipcRenderer.invoke(channels.redo, request),
   relinkMedia: request => ipcRenderer.invoke(channels.relinkMedia, request),
+  importRemotionRender: request => ipcRenderer.invoke(channels.importRemotionRender, request),
   importMedia: request => ipcRenderer.invoke(channels.importMedia, request),
   thumbnail: request => ipcRenderer.invoke(channels.thumbnail, request),
   setDraftDirty: dirty => ipcRenderer.invoke(channels.setDraftDirty, dirty),

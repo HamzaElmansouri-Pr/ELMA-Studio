@@ -132,3 +132,12 @@ The existing feasibility benchmark and its evidence are preserved. The applicati
 ## Licensing status
 
 No ELMA Studio distribution license has been selected. Upstream licenses do not automatically license ELMA's original work. Before distribution, resolve FFmpeg binary obligations and codec patents, third-party notices, asset rights, model licenses, and any embedded Remotion rights. See the foundation audit.
+
+### Pre-rendered Remotion scenes
+
+Use **Import Remotion Render** to select an existing local MP4 and optionally
+record its project/composition attribution, known render timestamp, label and
+notes. It behaves like ordinary video on the timeline, including explicit linked
+audio. **Refresh Remotion Render…** safely inspects and confirms a compatible
+replacement while retaining asset IDs and clip references. No Remotion code runs
+inside ELMA. See [scene workflow and local verification](docs/REMOTION_SCENE_ASSETS.md).

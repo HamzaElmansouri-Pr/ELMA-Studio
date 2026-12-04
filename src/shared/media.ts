@@ -15,15 +15,30 @@ export const MediaStreamSchema = z.strictObject({
   sampleRate: positive.nullable(), channels: positive.nullable(), channelLayout: z.string().nullable(),
   attachedPicture: z.boolean(),
 });
+export const RemotionMetadataSchema = z.strictObject({
+  projectId: z.string().trim().min(1).max(255).optional(),
+  projectPath: z.string().startsWith('/').max(4096).optional(),
+  compositionId: z.string().trim().min(1).max(255).optional(),
+  renderedAt: z.iso.datetime().optional(),
+  label: z.string().trim().min(1).max(255).optional(),
+  notes: z.string().max(1000).optional(),
+});
+export type RemotionMetadata = z.infer<typeof RemotionMetadataSchema>;
+export const RemotionProvenanceSchema = RemotionMetadataSchema.extend({
+  provider: z.literal('remotion'), sourceRenderPath: z.string().startsWith('/').max(4096),
+});
 export const MediaAssetSchema = z.strictObject({
   id: z.uuid(), kind: z.enum(['video', 'audio', 'image']), label: z.string().min(1).max(255),
   locator: z.strictObject({ kind: z.literal('external'), path: z.string().startsWith('/').max(4096) }),
   identity: z.strictObject({ size: natural, mtimeMs: z.number().finite().nonnegative() }),
   startTime: TimeSchema.optional(), contentHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  containerBrand: z.string().max(255).optional(), provenance: RemotionProvenanceSchema.optional(),
   format: z.string().min(1), duration: RationalSchema.nullable(), streams: z.array(MediaStreamSchema).min(1).max(64),
   availability: z.strictObject({ status: z.enum(['online', 'missing', 'unsupported']), detail: z.string().max(1000) }),
   derived: z.strictObject({}),
 }).superRefine((asset, ctx) => {
+  if (asset.provenance && (asset.kind !== 'video' || !asset.contentHash))
+    ctx.addIssue({ code: 'custom', message: 'Remotion provenance requires a video asset with a recorded content hash' });
   const usable = asset.streams.filter(s => !s.attachedPicture);
   if (!usable.some(s => asset.kind === 'audio' ? s.kind === 'audio' && s.sampleRate && s.channels : s.kind === 'video' && s.width && s.height))
     ctx.addIssue({ code: 'custom', message: 'Asset has no usable stream for its type' });

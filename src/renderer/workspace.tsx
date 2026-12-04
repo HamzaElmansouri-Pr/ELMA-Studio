@@ -111,11 +111,12 @@ export function Workspace() {
     } catch (error) { setError(error instanceof Error ? error.message : String(error)); return false; }
     finally { setBusy(false); }
   }
-  async function importMedia() {
+  async function importMedia(metadata?: import('../shared/media.ts').RemotionMetadata) {
     if (!session || busy) return;
     setBusy(true); setError(null); setImportIssues([]);
     try {
-      const result = await window.elma.importMedia({ sessionId: session.sessionId, expectedRevision: session.project.revision });
+      const request = { sessionId: session.sessionId, expectedRevision: session.project.revision };
+      const result = metadata ? await window.elma.importRemotionRender({ ...request, metadata }) : await window.elma.importMedia(request);
       if (!result.ok) throw Error(result.error.message);
       setSession(result.value.session); setImportIssues(result.value.issues);
       setMessage(`Imported ${result.value.imported} · ${result.value.duplicates} unchanged duplicates · ${result.value.issues.length} failed`);
@@ -202,7 +203,7 @@ export function Workspace() {
     {importIssues.length > 0 && <div className="import-issues" role="alert"><button aria-label="Dismiss import errors" onClick={() => setImportIssues([])}>×</button><strong>Some files could not be imported</strong><ul>{importIssues.map((issue, index) => <li key={index}>{issue.file.split('/').pop()}: {issue.message}</li>)}</ul></div>}
     <div className="workspace" ref={grid} style={{ '--left': `${effectiveLeft}px`, '--right': `${rightWidth}px`, '--upper': `${effectiveUpper}px` } as CSSProperties}>
       <aside className="panel library" aria-label="Media library">
-        <MediaLibrary session={session} selected={selectedAsset} onSelect={id => { setSelectedAsset(id); setSelectedClip(null); setSelectedMarker(null); }} onRelink={() => void relinkMedia()} onImport={() => void importMedia()} busy={busy}/>
+        <MediaLibrary session={session} selected={selectedAsset} onSelect={id => { setSelectedAsset(id); setSelectedClip(null); setSelectedMarker(null); }} onRelink={() => void relinkMedia()} onImport={() => void importMedia()} onImportRemotion={metadata => importMedia(metadata)} busy={busy}/>
       </aside>
       <Separator label="Resize media library" direction="vertical" value={left} min={200} max={360} onChange={setLeft}/>
       <section className="panel preview" aria-label="Video preview">
