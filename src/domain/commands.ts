@@ -1,3 +1,5 @@
+import { MediaAssetSchema } from '../shared/media.ts';
+import { validateRelink } from './relink.ts';
 import { z } from 'zod';
 import { parseProject, ProjectError } from '../shared/project.ts';
 import type { Project } from '../shared/project.ts';
@@ -6,6 +8,11 @@ import { TransformSchema, GainSchema } from '../shared/timeline.ts';
 import type { Clip, Timeline } from '../shared/timeline.ts';
 const uuid = z.uuid();
 export const OperationSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('relinkAsset'), assetId: uuid, replacement: MediaAssetSchema }),
+  z.strictObject({ type: z.literal('addMarker'), name: z.string().trim().min(1).max(160), position: TimeSchema, notes: z.string().max(1000).optional() }),
+  z.strictObject({ type: z.literal('updateMarker'), markerId: uuid, name: z.string().trim().min(1).max(160), notes: z.string().max(1000) }),
+  z.strictObject({ type: z.literal('moveMarker'), markerId: uuid, position: TimeSchema }),
+  z.strictObject({ type: z.literal('deleteMarker'), markerId: uuid }),
   z.strictObject({ type: z.literal('addTrack'), kind: z.enum(['video', 'audio']), name: z.string().trim().min(1).max(160) }),
   z.strictObject({ type: z.literal('renameTrack'), trackId: uuid, name: z.string().trim().min(1).max(160) }),
   z.strictObject({ type: z.literal('removeTrack'), trackId: uuid }),
@@ -56,7 +63,17 @@ export function planCommand(input: Project, value: unknown, allocate = () => cry
     const track = timeline.tracks[id]; if (!track) fail('MISSING_TRACK', 'Track does not exist.');
     if (track.locked) fail('TRACK_LOCKED', 'Unlock the track before editing it.'); return track;
   };
-  if (operation.type === 'addTrack') {
+  if (operation.type === 'relinkAsset') {
+    validateRelink(project, operation.assetId, operation.replacement);
+    project.mediaAssets[operation.assetId] = operation.replacement;
+  } else if (operation.type === 'addMarker') {
+    const id = allocate(); (timeline.markers ??= {})[id] = { id, name: operation.name, position: operation.position, ...(operation.notes !== undefined ? { notes: operation.notes } : {}) };
+  } else if (operation.type === 'updateMarker' || operation.type === 'moveMarker' || operation.type === 'deleteMarker') {
+    const marker = timeline.markers?.[operation.markerId]; if (!marker) fail('MISSING_MARKER', 'Select an existing marker.');
+    if (operation.type === 'deleteMarker') delete timeline.markers![marker.id];
+    else if (operation.type === 'moveMarker') marker.position = operation.position;
+    else { marker.name = operation.name; marker.notes = operation.notes; }
+  } else if (operation.type === 'addTrack') {
     const id = allocate(); timeline.trackIds.push(id); timeline.tracks[id] = { id, kind: operation.kind, name: operation.name, enabled: true, locked: false, gainDb: 0 };
   } else if (operation.type === 'renameTrack') unlocked(operation.trackId).name = operation.name;
   else if (operation.type === 'removeTrack') {

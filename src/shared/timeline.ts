@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TimeSchema, add, aligned, canonical, compare, zero } from './time.ts';
+import { TimeSchema, add, aligned, canonical, compare, framesFloor, zero } from './time.ts';
 import type { Fps } from './time.ts';
 import type { MediaAsset } from './media.ts';
 const uuid = z.uuid();
@@ -11,7 +11,9 @@ export const ClipSchema = z.strictObject({ id: uuid, trackId: uuid, label: z.str
   transform: TransformSchema.optional(), opacity: z.number().finite().min(0).max(1).optional(),
   gainDb: GainSchema.optional(), fadeIn: TimeSchema.optional(), fadeOut: TimeSchema.optional(),
   source: z.strictObject({ kind: z.literal('media'), assetId: uuid, streamIndex: z.number().int().nonnegative() }) });
-export const TimelineSchema = z.strictObject({ id: uuid, name: z.string().min(1).max(160), trackIds: z.array(uuid).max(32), tracks: z.record(uuid, TrackSchema), clips: z.record(uuid, ClipSchema) });
+export const MarkerSchema = z.strictObject({ id: uuid, name: z.string().trim().min(1).max(160), notes: z.string().max(1000).optional(), position: TimeSchema });
+export type Marker = z.infer<typeof MarkerSchema>;
+export const TimelineSchema = z.strictObject({ id: uuid, name: z.string().min(1).max(160), trackIds: z.array(uuid).max(32), tracks: z.record(uuid, TrackSchema), clips: z.record(uuid, ClipSchema), markers: z.record(uuid, MarkerSchema).refine(m => Object.keys(m).length <= 1000, 'At most 1000 markers are supported').optional() });
 export type Clip = z.infer<typeof ClipSchema>;
 export type Timeline = z.infer<typeof TimelineSchema>;
 export type Track = z.infer<typeof TrackSchema>;
@@ -22,6 +24,7 @@ export function timelineIssues(project: { settings: { fps: Fps; sampleRate: numb
     if (tracks.length !== timeline.trackIds.length || new Set(timeline.trackIds).size !== tracks.length || timeline.trackIds.some(id => !timeline.tracks[id])) issues.push('Track order must reference every track exactly once');
     if (tracks.some(t => tracks.filter(other => other.kind === t.kind).length > 16)) issues.push('At most 16 tracks of each kind are supported');
     for (const [id, track] of Object.entries(timeline.tracks)) if (id !== track.id) issues.push('Track key differs from ID');
+    for (const [id, marker] of Object.entries(timeline.markers ?? {})) if (id !== marker.id || !canonical(marker.position) || compare(marker.position, zero) < 0 || !aligned(marker.position, project.settings.fps) || framesFloor(marker.position, project.settings.fps) > BigInt(Number.MAX_SAFE_INTEGER)) issues.push('Markers require matching IDs and canonical nonnegative frame-aligned positions');
     const groups = new Map<string, Clip[]>();
     for (const [id, clip] of Object.entries(timeline.clips)) {
       if (id !== clip.id) issues.push('Clip key differs from ID');

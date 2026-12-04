@@ -1,3 +1,4 @@
+import { sourceDescription } from './relink.ts';
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol } from 'electron';
 import type { IpcMainInvokeEvent } from 'electron';
 import { join } from 'node:path';
@@ -95,6 +96,13 @@ async function createWindow() {
     const opened = await projects.open(result.filePaths[0]); draftDirty = false; return opened;
   });
   const thumbnails = new ThumbnailCache(join(app.getPath('userData'), 'cache', 'thumbnails'));
+  register(channels.relinkMedia, value => projects.relinkMedia(value, async () => {
+    const result = await dialog.showOpenDialog(window, { title: 'Relink source', properties: ['openFile'], filters: [{ name: 'Local media', extensions: ['mp4', 'mov', 'webm', 'mkv', 'wav', 'mp3', 'm4a', 'flac', 'png', 'jpg', 'jpeg', 'webp'] }, { name: 'All files', extensions: ['*'] }] });
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  }, async (original, replacement) => {
+    const choice = await dialog.showMessageBox(window, { type: 'warning', title: 'Confirm source replacement', message: 'Replacement content differs or the original content cannot be verified.', detail: `Existing clips keep their stream indices, in-points and timing. Review both sources before replacing.\n\nOLD SOURCE\n${sourceDescription(original)}\n\nNEW SOURCE\n${sourceDescription(replacement)}`, buttons: ['Cancel', 'Replace source'], defaultId: 0, cancelId: 0, noLink: true });
+    return choice.response === 1;
+  }));
   register(channels.importMedia, async value => {
     const request = RevisionSchema.parse(value);
     return projects.importMedia(request, async () => {

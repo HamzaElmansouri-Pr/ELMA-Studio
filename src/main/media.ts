@@ -92,7 +92,7 @@ export async function refreshAsset(asset: MediaAsset): Promise<MediaAsset> {
   try {
     const inspected = await probeMedia(asset.locator.path);
     if (JSON.stringify(inspected.identity) !== JSON.stringify(asset.identity))
-      return { ...asset, availability: { status: 'unsupported', detail: 'Source changed since import. Import it again to inspect the new file.' } };
+      return { ...asset, availability: { status: 'unsupported', detail: 'Source changed since import. Use Relink source to inspect and confirm a replacement.' } };
     return { ...asset, availability: inspected.availability };
   } catch (error) {
     return { ...asset, availability: { status: error instanceof ProjectError && error.code === 'MISSING_SOURCE' ? 'missing' : 'unsupported', detail: error instanceof Error ? error.message.slice(0, 1000) : 'Source could not be inspected.' } };

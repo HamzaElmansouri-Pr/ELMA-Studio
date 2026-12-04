@@ -17,6 +17,7 @@ export interface DesktopApi {
   edit(request: { sessionId: string; command: EditingCommand }): Promise<Result<ProjectSession>>;
   undo(request: RevisionRequest): Promise<Result<ProjectSession>>;
   redo(request: RevisionRequest): Promise<Result<ProjectSession>>;
+  relinkMedia(request: RevisionRequest & { assetId: string }): Promise<Result<ProjectSession>>;
   importMedia(request: RevisionRequest): Promise<Result<ImportResult>>;
   thumbnail(request: { sessionId: string; assetId: string }): Promise<Result<string | null>>;
   current(): Promise<Result<ProjectSession | null>>;
@@ -31,6 +32,6 @@ export const channels = {
   chooseExport: 'export:choose', startExport: 'export:start', exportStatus: 'export:status', cancelExport: 'export:cancel',
   preview: 'preview:request', cancelPreview: 'preview:cancel',
   edit: 'timeline:edit', undo: 'timeline:undo', redo: 'timeline:redo',
-  importMedia: 'media:import', thumbnail: 'media:thumbnail', setDraftDirty: 'project:draft', current: 'project:current', newProject: 'project:new', openProject: 'project:open',
+  relinkMedia: 'media:relink', importMedia: 'media:import', thumbnail: 'media:thumbnail', setDraftDirty: 'project:draft', current: 'project:current', newProject: 'project:new', openProject: 'project:open',
   updateProject: 'project:update', saveProject: 'project:save', detectFfprobe: 'environment:ffprobe',
 } as const;

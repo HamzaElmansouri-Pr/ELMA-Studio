@@ -1,3 +1,5 @@
+import { hashAsset } from './relink.ts';
+import { validateRelink } from '../domain/relink.ts';
 import { randomUUID } from 'node:crypto';
 import { ProjectRepository } from './persistence.ts';
 import { ProjectInputSchema, RevisionSchema, UpdateSchema, parseProject, ProjectError } from '../shared/project.ts';
@@ -5,12 +7,14 @@ import { CommandSchema, planCommand } from '../domain/commands.ts';
 import { z } from 'zod';
 import type { Timeline } from '../shared/timeline.ts';
 import { probeMedia, refreshAsset } from './media.ts';
+import type { MediaAsset } from '../shared/media.ts';
+import type { EditingCommand } from '../domain/commands.ts';
 import type { ImportIssue } from '../shared/media.ts';
 import type { ProjectSession } from '../shared/project.ts';
 
 export class ProjectService {
   private state: Omit<ProjectSession, 'history'> | null = null;
-  private undo: { before: Record<string, Timeline>; after: Record<string, Timeline>; bytes: number }[] = [];
+  private undo: { before: Record<string, Timeline>; after: Record<string, Timeline>; beforeAssets?: Record<string, MediaAsset>; afterAssets?: Record<string, MediaAsset>; bytes: number }[] = [];
   private redo: typeof this.undo = [];
   private fingerprint: string | null = null;
   private pending: Promise<unknown> = Promise.resolve();
@@ -65,9 +69,10 @@ export class ProjectService {
       let imported = 0, duplicates = 0;
       for (const file of files) {
         try {
-          const asset = await probeMedia(file);
+          const asset = await hashAsset(await probeMedia(file));
           const duplicate = Object.values(mediaAssets).find(existing => existing.locator.path === asset.locator.path &&
-            existing.identity.size === asset.identity.size && existing.identity.mtimeMs === asset.identity.mtimeMs);
+            existing.identity.size === asset.identity.size && existing.identity.mtimeMs === asset.identity.mtimeMs &&
+            (!existing.contentHash || existing.contentHash === asset.contentHash));
           if (duplicate) {
             duplicates++;
             mediaAssets[duplicate.id] = { ...duplicate, availability: asset.availability };
@@ -88,20 +93,49 @@ export class ProjectService {
       return { session: this.current()!, imported, duplicates, issues };
     });
   }
+  relinkMedia(value: unknown, chooseFile: () => Promise<string | null>, confirm: (oldAsset: MediaAsset, replacement: MediaAsset) => Promise<boolean>) {
+    return this.queue(async () => {
+      const request = RevisionSchema.extend({ assetId: z.uuid() }).parse(value), state = this.checked({ sessionId: request.sessionId, expectedRevision: request.expectedRevision });
+      const original = state.project.mediaAssets[request.assetId];
+      if (!original) throw new ProjectError('MISSING_ASSET', 'Select an existing asset.');
+      const file = await chooseFile(); if (!file) return this.current()!;
+      let replacement = { ...await hashAsset(await probeMedia(file)), id: original.id };
+      validateRelink(state.project, original.id, replacement);
+      // A hash computed now cannot prove the historical content of an old
+      // unhashed asset, even if its size/mtime still match. Ask explicitly.
+      const originalHash = original.contentHash;
+      if (originalHash !== replacement.contentHash && !await confirm({ ...original, ...(originalHash ? { contentHash: originalHash } : {}) }, replacement)) return this.current()!;
+      // Dialogs may remain open for minutes: never apply the inspected snapshot to
+      // a changed source, even when size/mtime were deliberately preserved.
+      const checked = await hashAsset(replacement);
+      if (checked.contentHash !== replacement.contentHash) throw new ProjectError('SOURCE_CHANGED', 'Replacement content changed after inspection. Choose it again.');
+      this.checked({ sessionId: request.sessionId, expectedRevision: request.expectedRevision });
+      return this.applyCommand({ id: randomUUID(), projectId: state.project.id, expectedRevision: request.expectedRevision, origin: 'ui', intent: 'Relink source', operation: { type: 'relinkAsset', assetId: original.id, replacement } });
+    });
+  }
   edit(value: unknown) {
     return this.queue(() => {
       const input = z.strictObject({ sessionId: z.uuid(), command: CommandSchema }).parse(value);
-      const state = this.checked({ sessionId: input.sessionId, expectedRevision: input.command.expectedRevision });
-      const planned = planCommand(state.project, input.command);
-      const before = structuredClone(state.project.timelines), after = structuredClone(planned.timelines);
-      if (JSON.stringify(before) === JSON.stringify(after)) return this.current()!;
-      const bytes = Buffer.byteLength(JSON.stringify([before, after]));
-      if (bytes > 32 * 1024 * 1024) throw new ProjectError('HISTORY_LIMIT', 'Edit exceeds the history memory budget.');
-      this.commitTimelines(after);
-      this.undo.push({ before, after, bytes }); this.redo = [];
-      while (this.undo.length > 100 || this.undo.reduce((sum, entry) => sum + entry.bytes, 0) > 32 * 1024 * 1024) this.undo.shift();
-      return this.current()!;
+      this.checked({ sessionId: input.sessionId, expectedRevision: input.command.expectedRevision });
+      // The renderer cannot supply fabricated probe metadata or bypass native
+      // content confirmation through the generic edit IPC.
+      if (input.command.operation.type === 'relinkAsset') throw new ProjectError('RELINK_REQUIRED', 'Use Relink source to inspect and confirm replacement media.');
+      return this.applyCommand(input.command);
     });
+  }
+  private applyCommand(command: EditingCommand) {
+    const state = this.state!, planned = planCommand(state.project, command);
+    const before = structuredClone(state.project.timelines), after = structuredClone(planned.timelines);
+    const operation = command.operation;
+    const beforeAssets = operation.type === 'relinkAsset' ? { [operation.assetId]: state.project.mediaAssets[operation.assetId] } : undefined;
+    const afterAssets = operation.type === 'relinkAsset' ? { [operation.assetId]: planned.mediaAssets[operation.assetId] } : undefined;
+    if (JSON.stringify([before, beforeAssets]) === JSON.stringify([after, afterAssets])) return this.current()!;
+    const bytes = Buffer.byteLength(JSON.stringify([before, after, beforeAssets, afterAssets]));
+    if (bytes > 32 * 1024 * 1024) throw new ProjectError('HISTORY_LIMIT', 'Edit exceeds the history memory budget.');
+    this.commitTimelines(after, afterAssets);
+    this.undo.push({ before, after, beforeAssets, afterAssets, bytes }); this.redo = [];
+    while (this.undo.length > 100 || this.undo.reduce((sum, entry) => sum + entry.bytes, 0) > 32 * 1024 * 1024) this.undo.shift();
+    return this.current()!;
   }
   history(value: unknown, direction: 'undo' | 'redo') {
     return this.queue(() => {
@@ -110,14 +144,14 @@ export class ProjectService {
       const entry = from.at(-1);
       if (!entry) throw new ProjectError('EMPTY_HISTORY', `Nothing to ${direction}.`);
       // History deliberately restores track locks as part of the original action.
-      this.commitTimelines(direction === 'undo' ? entry.before : entry.after);
+      this.commitTimelines(direction === 'undo' ? entry.before : entry.after, direction === 'undo' ? entry.beforeAssets : entry.afterAssets);
       from.pop(); to.push(entry);
       return this.current()!;
     });
   }
-  private commitTimelines(timelines: Record<string, Timeline>) {
+  private commitTimelines(timelines: Record<string, Timeline>, assets?: Record<string, MediaAsset>) {
     const state = this.state!;
-    state.project = parseProject({ ...state.project, timelines: structuredClone(timelines), revision: state.project.revision + 1,
+    state.project = parseProject({ ...state.project, timelines: structuredClone(timelines), mediaAssets: { ...state.project.mediaAssets, ...structuredClone(assets ?? {}) }, revision: state.project.revision + 1,
       updatedAt: new Date(Math.max(Date.now(), Date.parse(state.project.updatedAt) + 1)).toISOString() });
     state.dirty = true; state.warning = null;
   }
@@ -126,8 +160,8 @@ export class ProjectService {
       const input = UpdateSchema.parse(value);
       const state = this.checked({ sessionId: input.sessionId, expectedRevision: input.expectedRevision });
       const settingsChanged = JSON.stringify(input.changes.settings) !== JSON.stringify(state.project.settings);
-      if (settingsChanged && Object.values(state.project.timelines).some(t => Object.keys(t.clips).length))
-        throw new ProjectError('SETTINGS_LOCKED', 'Project format is fixed while clips exist. Remove clips before changing settings.');
+      if (settingsChanged && Object.values(state.project.timelines).some(t => (Object.keys(t.clips).length || Object.keys(t.markers ?? {}).length)))
+        throw new ProjectError('SETTINGS_LOCKED', 'Project format is fixed while clips or markers exist. Remove clips before changing settings.');
       if (settingsChanged) { this.undo = []; this.redo = []; }
       const updatedAt = new Date(Math.max(Date.now(), Date.parse(state.project.updatedAt) + 1)).toISOString();
       state.project = parseProject({ ...state.project, ...input.changes,

@@ -3,12 +3,14 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { ProjectSession } from '../shared/project.ts';
 import type { Clip } from '../shared/timeline.ts';
 import type { Operation } from '../domain/commands.ts';
-import { add, subtract, seconds, frameTime, time, zero } from '../shared/time.ts';
+import { add, subtract, compare, seconds, frameTime, framesFloor, time, zero } from '../shared/time.ts';
 export const assetDragType = 'application/x-elma-asset';
-export function TimelineWorkspace({ session, busy, selected, onSelect, playhead, onSeek, onEdit, onHistory }: {
+export function TimelineWorkspace({ session, busy, selected, onSelect, playhead, onSeek, onEdit, onHistory, selectedMarker, onSelectMarker }: {
   session: ProjectSession | null; busy: boolean; selected: string | null; onSelect: (id: string | null) => void;
+  selectedMarker: string | null; onSelectMarker: (id: string | null) => void;
   playhead: number; onSeek: (frame: number) => void; onEdit: (operation: Operation) => Promise<boolean>; onHistory: (direction: 'undo' | 'redo') => void;
 }) {
+  const [markerName, setMarkerName] = useState('Introduction');
   const [audioTarget, setAudioTarget] = useState('');
   const [scrollX, setScrollX] = useState(0);
   const [zoom, setZoom] = useState(100), [ghost, setGhost] = useState<Record<string, Clip> | null>(null);
@@ -16,6 +18,15 @@ export function TimelineWorkspace({ session, busy, selected, onSelect, playhead,
   const scroll = useRef<HTMLDivElement>(null);
   const project = session?.project, timeline = project?.timelines[project.activeTimelineId], fps = project?.settings.fps ?? { numerator: 30, denominator: 1 };
   const clips = Object.values(timeline?.clips ?? {}), selection = selected ? timeline?.clips[selected] : undefined;
+  const markers = Object.values(timeline?.markers ?? {}).sort((a, b) => compare(a.position, b.position) || a.id.localeCompare(b.id));
+  const markerFrame = (id: string) => Number(framesFloor(timeline!.markers![id].position, fps));
+  const navigateMarker = (id: string) => {
+    onSelectMarker(id); onSeek(markerFrame(id));
+    if (scroll.current) scroll.current.scrollLeft = Math.max(0, seconds(timeline!.markers![id].position) * zoom - scroll.current.clientWidth / 2 + 140);
+  };
+  const index = markers.findIndex(m => m.id === selectedMarker);
+  const previous = index >= 0 ? markers[index - 1] : markers.filter(m => Number(framesFloor(m.position, fps)) < playhead).at(-1);
+  const next = index >= 0 ? markers[index + 1] : markers.find(m => Number(framesFloor(m.position, fps)) > playhead);
   const count = clips.length;
   const ordered = timeline?.trackIds.map(id => timeline.tracks[id]) ?? [];
   const audioTracks = ordered.filter(t => t.kind === 'audio');
@@ -78,12 +89,13 @@ export function TimelineWorkspace({ session, busy, selected, onSelect, playhead,
       if (busy || !session || (event.target instanceof HTMLElement && (event.target.closest('input,select,textarea,[contenteditable="true"]') || event.target.closest('[role="dialog"]')))) return;
       if ((event.ctrlKey || event.metaKey) && ['z', 'y'].includes(event.key.toLowerCase())) {
         event.preventDefault(); onHistory(event.shiftKey || event.key.toLowerCase() === 'y' ? 'redo' : 'undo');
-      } else if (selection && ['Delete', 'Backspace'].includes(event.key)) { event.preventDefault(); void onEdit({ type: 'deleteClips', clipId: selection.id }); }
+      } else if (selectedMarker && timeline?.markers?.[selectedMarker] && ['Delete', 'Backspace'].includes(event.key)) { event.preventDefault(); void onEdit({ type: 'deleteMarker', markerId: selectedMarker }); }
+      else if (selection && ['Delete', 'Backspace'].includes(event.key)) { event.preventDefault(); void onEdit({ type: 'deleteClips', clipId: selection.id }); }
       else if (selection && event.key.toLowerCase() === 's' && !event.ctrlKey && !event.metaKey) { event.preventDefault(); void onEdit({ type: 'splitClips', clipId: selection.id, at: frameTime(playhead, fps) }); }
     };
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
   });
-  const end = Math.max(10, ...clips.map(c => seconds(add(c.start, c.duration))) , seconds(frameTime(playhead, fps)) + 2);
+  const end = Math.max(10, ...clips.map(c => seconds(add(c.start, c.duration))), ...markers.map(m => seconds(m.position)), seconds(frameTime(playhead, fps)) + 2);
   const width = Math.max(1000, Math.min(1000000, (end + 5) * zoom));
   const step = Math.max(1, Math.ceil(50 / zoom));
   const firstTick = Math.max(0, Math.floor((scrollX - 140) / zoom / step) * step);
@@ -99,6 +111,14 @@ export function TimelineWorkspace({ session, busy, selected, onSelect, playhead,
       <button aria-label="Zoom out" disabled={zoom <= 25} onClick={() => setZoom(z => Math.max(25, z / 2))}>−</button>
       <span>{zoom}%</span><button aria-label="Zoom in" disabled={zoom >= 800} onClick={() => setZoom(z => Math.min(800, z * 2))}>＋</button>
     </div>
+    <div className="marker-actions" aria-label="Documentary markers">
+      <select aria-label="New marker section" value={markerName} onChange={e => setMarkerName(e.target.value)}>{['Introduction', 'Evidence', 'Demonstration', 'Analysis', 'Conclusion'].map(name => <option key={name}>{name}</option>)}</select>
+      <button disabled={busy || !project} onClick={() => void onEdit({ type: 'addMarker', name: markerName, position: frameTime(playhead, fps) })}>Add marker</button>
+      <select aria-label="Marker list" value={markers.some(m => m.id === selectedMarker) ? selectedMarker! : ''} onChange={e => { if (e.target.value) navigateMarker(e.target.value); }}><option value="">{markers.length} markers · navigate</option>{markers.map(m => <option key={m.id} value={m.id}>{m.name} · frame {markerFrame(m.id)}</option>)}</select>
+      <button aria-label="Previous marker" disabled={!previous} onClick={() => previous && navigateMarker(previous.id)}>←</button>
+      <button aria-label="Next marker" disabled={!next} onClick={() => next && navigateMarker(next.id)}>→</button>
+      <button disabled={busy || !selectedMarker || !timeline?.markers?.[selectedMarker]} onClick={() => selectedMarker && void onEdit({ type: 'deleteMarker', markerId: selectedMarker })}>Delete marker</button>
+    </div>
     <div className="track-actions">
       <button disabled={busy || !project} onClick={() => void onEdit({ type: 'addTrack', kind: 'video', name: `Video ${ordered.filter(t => t.kind === 'video').length + 1}` })}>+ Video track</button>
       <button disabled={busy || !project} onClick={() => void onEdit({ type: 'addTrack', kind: 'audio', name: `Audio ${audioTracks.length + 1}` })}>+ Audio track</button>
@@ -107,7 +127,7 @@ export function TimelineWorkspace({ session, busy, selected, onSelect, playhead,
     </div>
     <div className="timeline-scroll" ref={scroll} onPointerMove={moved} onPointerUp={released} onPointerCancel={() => { drag.current = null; setGhost(null); }} onLostPointerCapture={() => { drag.current = null; setGhost(null); }} onScroll={event => setScrollX(event.currentTarget.scrollLeft)}>
       <div className="timeline-content" style={{ width: width + 140 }}>
-        <div className="time-ruler" onPointerDown={e => { if (project) seek(e.clientX); }}><span className="ruler-label">{count} CLIPS</span>{ticks.map(second => <span className="ruler-tick" key={second} style={{ left: 140 + second * zoom }}>{second}s</span>)}</div>
+        <div className="time-ruler" onPointerDown={e => { if (project) seek(e.clientX); }}><span className="ruler-label">{count} CLIPS</span>{markers.map(marker => <button key={marker.id} className={`ruler-marker ${selectedMarker === marker.id ? 'selected' : ''}`} data-marker-id={marker.id} aria-label={`Marker ${marker.name}`} title={`${marker.name}${marker.notes ? ' · ' + marker.notes : ''}`} style={{ left: 140 + seconds(marker.position) * zoom }} onPointerDown={e => e.stopPropagation()} onClick={() => navigateMarker(marker.id)}>◆</button>)}{ticks.map(second => <span className="ruler-tick" key={second} style={{ left: 140 + second * zoom }}>{second}s</span>)}</div>
         {lanes.map((track, laneIndex) => {
           const kind = track?.kind ?? (laneIndex === 0 ? 'video' : 'audio');
           const same = lanes.filter(t => t?.kind === kind), position = same.findIndex(t => t?.id === track?.id);

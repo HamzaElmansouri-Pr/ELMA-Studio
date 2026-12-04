@@ -14,7 +14,7 @@ export class ThumbnailCache {
   constructor(directory: string) { this.directory = directory; }
   get(sessionId: string, asset: MediaAsset): Promise<string | null> {
     if (asset.kind === 'audio' || asset.availability.status !== 'online') return Promise.resolve(null);
-    const key = createHash('sha256').update(JSON.stringify([sessionId, asset.id, asset.identity])).digest('hex');
+    const key = createHash('sha256').update(JSON.stringify([sessionId, asset.id, asset.locator.path, asset.identity, asset.contentHash])).digest('hex');
     const existing = this.active.get(key); if (existing) return existing;
     const task = this.pending.then(() => this.generate(key, asset));
     this.pending = task.catch(() => undefined); this.active.set(key, task);

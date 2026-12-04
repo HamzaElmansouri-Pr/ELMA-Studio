@@ -15,7 +15,8 @@
     "test:preview-desktop": "node scripts/preview-desktop-smoke.mjs",
     "test:export-desktop": "node scripts/export-desktop-smoke.mjs",
     "test:multitrack-desktop": "node scripts/multitrack-desktop-smoke.mjs",
-    "test:multirender-desktop": "node scripts/multirender-desktop-smoke.mjs"
+    "test:multirender-desktop": "node scripts/multirender-desktop-smoke.mjs",
+    "test:documentary-desktop": "node scripts/documentary-desktop-smoke.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

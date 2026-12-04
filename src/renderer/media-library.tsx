@@ -22,18 +22,18 @@ function AssetThumbnail({ asset, sessionId }: { asset: MediaAsset; sessionId: st
     });
     if (element.current) observer.observe(element.current);
     return () => { cancelled = true; observer.disconnect(); };
-  }, [asset.id, asset.availability.status, sessionId]);
+  }, [asset.id, asset.availability.status, sessionId, asset.locator.path, asset.identity.size, asset.identity.mtimeMs, asset.contentHash]);
   return <span className="asset-thumbnail" ref={element} title={failed ? 'Thumbnail unavailable; source metadata remains available.' : asset.kind}>
     {source ? <img src={source} alt=""/> : <span>{asset.kind === 'audio' ? '♫' : asset.kind === 'image' ? '▧' : '▷'}</span>}
   </span>;
 }
-export function MediaLibrary({ session, selected, onSelect, onImport, busy }: {
-  session: ProjectSession | null; selected: string | null; onSelect: (id: string) => void; onImport: () => void; busy: boolean;
+export function MediaLibrary({ session, selected, onSelect, onImport, onRelink, busy }: {
+  session: ProjectSession | null; selected: string | null; onSelect: (id: string) => void; onImport: () => void; onRelink: () => void; busy: boolean;
 }) {
   const assets = Object.values(session?.project.mediaAssets ?? {});
   return <>
     <div className="panel-heading"><span>Media library</span><span className="count">{assets.length}</span></div>
-    <div className="library-tools"><button className="import-button" onClick={onImport} disabled={!session || busy}>＋ Import Media</button><div className="section-label">PROJECT ASSETS</div></div>
+    <div className="library-tools"><button className="import-button" onClick={onImport} disabled={!session || busy}>＋ Import Media</button><button className="relink-button" disabled={!selected || !session || busy} onClick={onRelink}>{selected && session?.project.mediaAssets[selected]?.availability.status !== 'online' ? 'Relink Missing Media' : 'Relink source…'}</button><div className="section-label">PROJECT ASSETS</div></div>
     <div className="asset-list" aria-label="Imported assets">
       {assets.map(asset => {
         const video = asset.streams.find(s => s.kind === 'video' && !s.attachedPicture), audio = asset.streams.find(s => s.kind === 'audio');
