@@ -73,7 +73,8 @@ export class TimelinePlayback {
   private async prepare() {
     if (this.disposed || !this.buffer || this.preparing || this.last) return;
     const end = (this.next - this.start) / this.fps;
-    // At most four ready segments ahead, never proportional to timeline length.
+    // Refill below four segment durations; one append may raise ready lead to
+    // five. With one segment behind the clock, retention is at most six.
     if (this.started && end - this.video.currentTime >= 4 * this.segmentSeconds) return;
     this.preparing = true;
     this.callbacks.state(this.started ? 'preparing-next' : 'preparing');

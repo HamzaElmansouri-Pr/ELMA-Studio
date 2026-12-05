@@ -1215,5 +1215,64 @@
     "WebAudio capture precedes the output device",
     "hidden-page traces are not foreground acceptance",
     "user chose to finish with long presentation unverified"
-  ]
+  ],
+  "operatorFollowUp": {
+    "date": "2026-12-05",
+    "policy": "minimal token; no GUI acceptance",
+    "status": "PARTIAL",
+    "productionBehaviorChanged": false,
+    "timeoutCauseEstablished": false,
+    "existingTimeoutArtifact": {
+      "container": "MP4",
+      "bytes": 1312169,
+      "videoCodec": "h264",
+      "width": 1280,
+      "height": 720,
+      "fps": "30000/1001",
+      "metadataFrameCount": 181,
+      "videoDurationSeconds": 6.039367,
+      "audioCodec": "aac",
+      "sampleRate": 48000,
+      "channels": 2,
+      "audioDurationSeconds": 6.037,
+      "ffmpegFullSixSecondDecodeErrors": 0
+    },
+    "newChecksPassed": [
+      "existing failure artifact metadata",
+      "existing failure artifact full six-second A/V decode to null",
+      "driver syntax",
+      "both embedded browser scripts parse without execution",
+      "documentation links",
+      "Git whitespace"
+    ],
+    "diagnosticsAdded": [
+      "native replay window state",
+      "page visibility history",
+      "timestamped events",
+      "media buffer and playback state",
+      "decode and drop counters",
+      "media error",
+      "replay screenshot on timeout"
+    ],
+    "diagnosticRuntimeVerified": false,
+    "previousPassedChecksNotRepeated": [
+      "typecheck",
+      "build",
+      "lifecycle unit tests",
+      "preview/cache/audio unit tests",
+      "full regressions"
+    ],
+    "skipped": [
+      "Electron launches",
+      "Chromium/Playwright UI",
+      "long documentary acceptance",
+      "64-input stress",
+      "full export"
+    ],
+    "remainingRisks": [
+      "replay timeout unresolved",
+      "final-policy real-world playback and memory unverified",
+      "full-length audio/presentation acceptance unverified"
+    ]
+  }
 }

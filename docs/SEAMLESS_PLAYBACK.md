@@ -294,3 +294,74 @@ Do not clear another application's cache or overwrite a personal project.
 
 The PR remains a draft, stacked on PR #4. Do not merge until the outstanding
 foreground and regression acceptance has been completed and independently reviewed.
+
+## Operator follow-up: no GUI acceptance (2026-12-05)
+
+Starting commit: `a4a6bf071cb6aa03af7fcb1ec79b0fccc76af12b`. Status remains
+**PARTIAL**. The operator now excludes Electron/Chromium/Playwright launches,
+long-documentary acceptance, 64-input stress and full export. Previously passed
+checks are reused when their relevant implementation has not changed.
+
+### Export-replay timeout investigation
+
+The saved failure log reaches `Export playback timeout` in the separate MP4
+replay window, after successful timeline preview and successful export. It has
+no replay-window visibility, event timestamps, buffer ranges or media state at
+the failure. The outer screenshot captures the editor, not the replay window.
+The other run's minimized-window evidence is a plausible confounder, **not a
+proven cause of this particular timeout**.
+
+Offline inspection of the existing failure artifact (no new render/export):
+
+- MP4: 1,312,169 bytes; H.264, 1280×720, 30000/1001; metadata reports 181 frames
+  and video duration 6.039367 s.
+- AAC stereo, 48 kHz, duration 6.037000 s. Stream-duration difference 2.367 ms
+  is less than one output frame; it does not prove perceived synchronization.
+- Full six-second video/audio decode using installed FFmpeg with `-xerror` and
+  null output completed successfully with empty error output. This establishes
+  FFmpeg decodability, not Chromium replay completion or physical presentation.
+
+The existing timeout and all completion/drop/audio/stall assertions remain
+unchanged. On a future permitted timeout, the harness now saves a dedicated JSON
+snapshot and replay-window screenshot: native visible/minimized/focused state,
+visibility history, timestamped media events, current time/duration, ready and
+network states, paused/seeking/ended state, buffered intervals, decode/drop
+counters and media error. This diagnostic path has been syntax-checked but has
+not been executed in Electron under the new policy. No timeout fix is claimed.
+
+### Static safety review (not runtime acceptance)
+
+- Cancellation: disposal aborts fetch and buffer waits, cancels IPC/frame callback
+  and timer, detaches the video and revokes its blob. Async continuations check
+  disposal before fetch/append/start. A completed SourceBuffer is released by
+  media detachment/load even after endOfStream.
+- Revisions: renderer sequence/session/revision checks combine with main-process
+  revision checks before publication and protocol token resolution. Revision
+  changes dispose playback before paint; no alternate source-validation path.
+- Bounds: one serial request/fetch/append; refill below four segment durations
+  can append one more, making at most five ahead plus one behind (six retained).
+  The misleading four-ready-segments comment was corrected; behavior did not
+  change. Each transport is capped at 64 MiB and existing disk/worker/input
+  limits remain. No array of decoded frames or whole-documentary PCM is owned
+  by production playback. Actual browser allocation/GC and peak RSS remain
+  unverified on the final policy.
+- Audio: transport still uses the shared finite composition and exact global
+  rational sample boundaries, pads complete FLAC blocks and clips padding with
+  appendWindow. No extra linked-audio mixing path was introduced. Existing
+  sample comparisons remain historical evidence, not a new full-length result.
+
+### Checks and deliberate skips
+
+Passed this follow-up: bounded offline inspection/decode of the existing
+six-second timeout artifact, Node syntax checks for the modified driver and its
+embedded diagnostic JavaScript, documentation link validation and Git whitespace
+checks. No newly run check failed. The original replay timeout is still unresolved.
+
+Production behavior, cache, cancellation and audio implementation are unchanged;
+therefore the already passed typecheck/build, 4 lifecycle tests, 10 preview tests,
+83-test unit run and 16-stage regression were **not rerun**. No new performance
+or GUI acceptance is inferred from those results. Electron launches, Chromium/
+Playwright, documentary acceptance, 64-input stress and full exports were all
+skipped per operator policy. PR #5 stays draft and unmerged, with the earlier
+foreground/frame/audio/memory acceptance gaps explicitly open. No next milestone
+was started.
