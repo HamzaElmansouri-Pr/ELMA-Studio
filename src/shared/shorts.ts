@@ -147,6 +147,55 @@ export const ShortProjectSchema = z.strictObject({
 });
 export type ShortProject = z.infer<typeof ShortProjectSchema>;
 
+export interface ShortProposal {
+  id: string; kind: 'trim-silence' | 'better-start' | 'incomplete-ending' | 'zoom' | 'highlight';
+  label: string; detail: string; patch: Partial<Pick<ShortEdit, 'startFrame' | 'frameCount' | 'scale' | 'offsetX' | 'offsetY'>>;
+}
+
+// Deterministic proposals over one Short. Nothing is applied here: each proposal carries a
+// patch the user can preview and apply, and applying it is an ordinary undoable edit.
+export function suggestShortEdits(transcript: Transcript, edit: ShortEdit, fps: Fps): ShortProposal[] {
+  const proposals: ShortProposal[] = [];
+  const start = frameTime(edit.startFrame, fps), end = frameTime(edit.startFrame + edit.frameCount, fps);
+  const inside = transcript.segments.filter(s => compare(s.start, end) < 0 && compare(add(s.start, s.duration), start) > 0);
+  if (!inside.length) return proposals;
+  const first = inside[0], last = inside.at(-1)!;
+  const firstFrame = Number(framesFloor(first.start, fps)), lastFrame = Number(framesFloor(add(last.start, last.duration), fps));
+  // Leading silence: the first spoken frame is later than the range start.
+  if (firstFrame > edit.startFrame) {
+    proposals.push({ id: 'trim-silence', kind: 'trim-silence', label: 'Trim leading silence',
+      detail: `Speech starts ${((firstFrame - edit.startFrame) / (fps.numerator / fps.denominator)).toFixed(2)} s after the current start.`,
+      patch: { startFrame: firstFrame, frameCount: Math.max(1, edit.startFrame + edit.frameCount - firstFrame) } });
+  }
+  // Trailing silence: the last spoken frame is earlier than the range end.
+  if (lastFrame < edit.startFrame + edit.frameCount) {
+    proposals.push({ id: 'trim-tail', kind: 'trim-silence', label: 'Trim trailing silence',
+      detail: `Speech ends ${((edit.startFrame + edit.frameCount - lastFrame) / (fps.numerator / fps.denominator)).toFixed(2)} s before the current end.`,
+      patch: { frameCount: Math.max(1, lastFrame - edit.startFrame) } });
+  }
+  // A stronger opening: move the start to the first sentence that begins with a hook word.
+  const hook = inside.find(s => /^(why|how|what|the truth|nobody|most people|here is|here's|imagine|the problem|the reason|this is why|did you know|pourquoi|comment|لماذا|كيف)\b/i.test(s.text.trim()));
+  if (hook && Number(framesFloor(hook.start, fps)) > edit.startFrame) {
+    const frame = Number(framesFloor(hook.start, fps));
+    proposals.push({ id: 'better-start', kind: 'better-start', label: 'Open on the hook',
+      detail: `“${hook.text.trim().slice(0, 70)}” reads as a stronger opening than the current first line.`,
+      patch: { startFrame: frame, frameCount: Math.max(1, edit.startFrame + edit.frameCount - frame) } });
+  }
+  // Incomplete ending: the last line does not close a sentence.
+  if (!/[.!?…]$/.test(last.text.trim())) {
+    proposals.push({ id: 'incomplete-ending', kind: 'incomplete-ending', label: 'Ending looks incomplete',
+      detail: `The last line “${last.text.trim().slice(0, 70)}” has no closing punctuation. Extend the range or accept it deliberately.`,
+      patch: {} });
+  }
+  // Framing: a modest push-in keeps a static talking-head shot from feeling flat.
+  if (edit.scale < 1.15) proposals.push({ id: 'zoom', kind: 'zoom', label: 'Add a gentle push-in',
+    detail: 'Scaling to 1.15 keeps the subject centred while adding movement. Reversible at any time.', patch: { scale: 1.15 } });
+  // Highlight: centre the crop on the first hook line's moment.
+  if (hook && (edit.offsetX !== 0 || edit.offsetY !== 0)) proposals.push({ id: 'highlight', kind: 'highlight', label: 'Re-centre the crop',
+    detail: 'Reset the manual crop offset so the subject sits in the safe area.', patch: { offsetX: 0, offsetY: 0 } });
+  return proposals;
+}
+
 export interface ShortCaption { start: Time; duration: Time; text: TextStyle }
 
 // Captions for one Short, re-based onto frame 0 and clipped to the range. Word-level
