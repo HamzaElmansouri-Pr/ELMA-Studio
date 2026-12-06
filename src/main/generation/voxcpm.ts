@@ -80,11 +80,11 @@ export class VoxcpmEngine implements GenerationEngine {
         inputs.push({ path: request.parameters.referenceAudio, size: info.size, mtimeMs: info.mtimeMs });
       } catch { throw new ProjectError('MISSING_REFERENCE', 'The reference audio file is missing.'); }
     }
-    const payload = JSON.stringify({
+    const path = await publishOutput(this.output(), 'narration', temporary => this.run(found.python!, temporary, JSON.stringify({
       text: request.text, modelPath: found.model, cfg: request.parameters.cfg, timesteps: request.parameters.timesteps,
       seed: request.parameters.seed, normalize: request.parameters.normalize, referenceAudio: request.parameters.referenceAudio,
-    });
-    const path = await publishOutput(this.output(), 'narration', temporary => this.run(found.python!, temporary, payload, signal, onProgress));
+      outputPath: temporary,
+    }), signal, onProgress));
     const info = await stat(path);
     const meta = await this.probe(path);
     const provenance: GenerationProvenance = {

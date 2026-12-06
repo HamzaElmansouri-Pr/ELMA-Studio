@@ -6,6 +6,7 @@ import { TimelinePreview } from './preview.tsx';
 import { TimelineWorkspace, ClipDetails } from './timeline.tsx';
 import { TranscriptPanel } from './transcript.tsx';
 import { ShortsWorkspace } from './shorts.tsx';
+import { VoiceStudio } from './voice.tsx';
 import type { Operation } from '../domain/commands.ts';
 import { MediaLibrary, AssetDetails } from './media-library.tsx';
 import type { ImportIssue } from '../shared/media.ts';
@@ -87,6 +88,7 @@ export function Workspace() {
   const [left, setLeft] = useState(252), [rightStart, setRightStart] = useState(0), [upper, setUpper] = useState(470);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [shortsOpen, setShortsOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const grid = useRef<HTMLDivElement>(null);
   const [workspaceWidth, setWorkspaceWidth] = useState(1400);
   const [workspaceHeight, setWorkspaceHeight] = useState(800);
@@ -205,6 +207,7 @@ export function Workspace() {
         <button onClick={() => void action(() => window.elma.openProject(), 'Project opened')} disabled={busy}><Icon kind="folder"/>Open</button>
         <button onClick={() => setTranscriptOpen(open => !open)} disabled={!project} aria-pressed={transcriptOpen}>Transcript</button>
         <button onClick={() => setShortsOpen(open => !open)} disabled={!project} aria-pressed={shortsOpen}>Shorts</button>
+        <button onClick={() => setVoiceOpen(open => !open)} disabled={!project} aria-pressed={voiceOpen}>Voice</button>
         <button className="primary" onClick={() => void action(async () => (await save())!, 'Project saved')} disabled={busy || !project}><Icon kind="save"/>{busy ? 'Working…' : 'Save project'}</button>
         <ExportVideo session={session} draftChanged={Boolean(changed)}/>
       </div>
@@ -232,6 +235,7 @@ export function Workspace() {
       </aside>
       {transcriptOpen && <><Separator label="Resize transcript" direction="vertical" value={0} min={-80} max={40} onChange={() => undefined}/><TranscriptPanel session={session} busy={busy} playhead={playhead} onSeek={setPlayhead} onEdit={edit} onRefresh={refresh} onClose={() => setTranscriptOpen(false)} onMessage={setMessage} onError={setError}/></>}
       {shortsOpen && <><Separator label="Resize shorts" direction="vertical" value={0} min={-80} max={40} onChange={() => undefined}/><ShortsWorkspace session={session} busy={busy} onEdit={edit} onClose={() => setShortsOpen(false)} onMessage={setMessage} onError={setError}/></>}
+      {voiceOpen && <><Separator label="Resize voice" direction="vertical" value={0} min={-80} max={40} onChange={() => undefined}/><VoiceStudio session={session} busy={busy} playhead={playhead} onEdit={edit} onRefresh={refresh} onClose={() => setVoiceOpen(false)} onMessage={setMessage} onError={setError}/></>}
       <div className="timeline-divider"><Separator label="Resize timeline" direction="horizontal" value={effectiveUpper} min={300} max={maxUpper} onChange={setUpper}/></div>
       <section className="panel timeline" aria-label="Timeline workspace">
         <TimelineWorkspace onImportSubtitles={()=>{if(request)void action(()=>window.elma.importSubtitles(request),'Subtitles imported');}} key={session?.sessionId ?? 'none'} session={session} busy={busy} selected={selectedClip} onSelect={id => { setSelectedClip(id); setSelectedAsset(null); setSelectedMarker(null); }} selectedMarker={selectedMarker} onSelectMarker={id => { setSelectedMarker(id); setSelectedClip(null); setSelectedAsset(null); }} playhead={playhead} onSeek={setPlayhead} onEdit={edit} onHistory={direction => void history(direction)}/>
