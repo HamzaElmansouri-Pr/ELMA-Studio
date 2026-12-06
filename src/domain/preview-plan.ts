@@ -19,17 +19,25 @@ export type ExportQuality = 'draft' | 'balanced' | 'high';
 export function compileExport(input: Project, quality: ExportQuality = 'balanced') {
   return compileTimeline(input, 'export', 0, quality);
 }
-function compileTimeline(input: Project, kind: 'still' | 'segment' | 'export', frame: number, quality: ExportQuality = 'balanced') {
+// Bounded-range export: identical graph semantics to a full export, restricted to
+// [startFrame, startFrame + frameCount). Clips outside the range are excluded by the
+// existing intersection filter, so unrelated material never blocks a Short.
+export function compileRange(input: Project, startFrame: number, frameCount: number, quality: ExportQuality = 'balanced') {
+  return compileTimeline(input, 'range', startFrame, quality, frameCount);
+}
+function compileTimeline(input: Project, kind: 'still' | 'segment' | 'export' | 'range', frame: number, quality: ExportQuality = 'balanced', rangeCount = 0) {
   const project = parseProject(input);
   const fps = project.settings.fps, totalFrames = timelineFrames(project);
   if (!Number.isSafeInteger(frame) || frame < 0 || frame > totalFrames) throw new ProjectError('INVALID_RANGE', 'Preview frame is outside the timeline.');
-  const count = kind === 'export' ? totalFrames : kind === 'still' ? 1 : Math.min(Math.max(1, Math.round(5 * fps.numerator / fps.denominator)), totalFrames - frame);
+  if (kind === 'range' && (!Number.isSafeInteger(rangeCount) || rangeCount <= 0 || frame + rangeCount > totalFrames))
+    throw new ProjectError('INVALID_RANGE', 'Requested range is outside the timeline.');
+  const count = kind === 'export' ? totalFrames : kind === 'range' ? rangeCount : kind === 'still' ? 1 : Math.min(Math.max(1, Math.round(5 * fps.numerator / fps.denominator)), totalFrames - frame);
   if (count <= 0) throw new ProjectError('END_OF_TIMELINE', kind === 'export' ? 'Add enabled clips before exporting an empty timeline.' : 'Move the playhead before the end to play.');
   const start = frameTime(frame, fps), end = frameTime(frame + count, fps), duration = subtract(end, start);
   const unsupported = renderUnsupportedReason(project, kind === 'export' ? undefined : { start, end, still: kind === 'still' });
   if (unsupported) throw new ProjectError('UNSUPPORTED_RENDER', unsupported);
-  if (kind === 'export' && (project.settings.width % 2 || project.settings.height % 2)) throw new ProjectError('UNSUPPORTED_DIMENSIONS', 'H.264 4:2:0 export requires even project dimensions.');
-  const factor = kind === 'export' ? 1 : Math.min(1280 / project.settings.width, 720 / project.settings.height);
+  if (kind !== 'still' && kind !== 'segment' && (project.settings.width % 2 || project.settings.height % 2)) throw new ProjectError('UNSUPPORTED_DIMENSIONS', 'H.264 4:2:0 export requires even project dimensions.');
+  const factor = kind === 'export' || kind === 'range' ? 1 : Math.min(1280 / project.settings.width, 720 / project.settings.height);
   const width = Math.max(2, Math.round(project.settings.width * factor / 2) * 2), height = Math.max(2, Math.round(project.settings.height * factor / 2) * 2);
   const rate = `${fps.numerator}/${fps.denominator}`, timeline = project.timelines[project.activeTimelineId];
   const clips = Object.values(timeline.clips).filter(c => c.enabled && timeline.tracks[c.trackId].enabled && compare(c.start, end) < 0 && compare(add(c.start, c.duration), start) > 0)
@@ -139,7 +147,7 @@ function compileTimeline(input: Project, kind: 'still' | 'segment' | 'export', f
   if (BufferByteLength(filters.join(';')) > 64000) throw new ProjectError('RENDER_LIMIT', 'Filtergraph exceeds 64 kB. Reduce the number of clips in this project.');
   args.push('-filter_complex', filters.join(';'), '-map', '[v]');
   if (kind === 'still') args.push('-frames:v', '1', '-threads', '1', '-c:v', 'png', '-f', 'image2');
-  else args.push('-map', '[a]', '-frames:v', String(count), '-c:v', 'libx264', '-threads', '2', '-preset', kind === 'export' ? ({ draft: 'veryfast', balanced: 'medium', high: 'slow' }[quality]) : 'ultrafast', '-crf', kind === 'export' ? ({ draft: '23', balanced: '20', high: '18' }[quality]) : '20', '-pix_fmt', 'yuv420p',
+  else args.push('-map', '[a]', '-frames:v', String(count), '-c:v', 'libx264', '-threads', '2', '-preset', kind === 'export' || kind === 'range' ? ({ draft: 'veryfast', balanced: 'medium', high: 'slow' }[quality]) : 'ultrafast', '-crf', kind === 'export' || kind === 'range' ? ({ draft: '23', balanced: '20', high: '18' }[quality]) : '20', '-pix_fmt', 'yuv420p',
     '-r', rate, '-video_track_timescale', String(fps.numerator), '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', '-t', decimal(duration), '-movflags', '+faststart', '-f', 'mp4');
   return { args, textResources, graph: filters.join(';'), assetIds: [...assetIds].sort(), startFrame: frame, frameCount: count, totalFrames, width, height, duration, fps };
 }

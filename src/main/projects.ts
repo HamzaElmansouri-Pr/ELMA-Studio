@@ -9,6 +9,8 @@ import { randomUUID } from 'node:crypto';
 import { ProjectRepository } from './persistence.ts';
 import { ProjectInputSchema, RevisionSchema, UpdateSchema, parseProject, ProjectError } from '../shared/project.ts';
 import { CommandSchema, planCommand } from '../domain/commands.ts';
+import type { Transcript } from '../shared/transcript.ts';
+import type { ShortProject } from '../shared/shorts.ts';
 import { z } from 'zod';
 import type { Timeline } from '../shared/timeline.ts';
 import { probeMedia, refreshAsset } from './media.ts';
@@ -19,7 +21,7 @@ import type { ProjectSession } from '../shared/project.ts';
 
 export class ProjectService {
   private state: Omit<ProjectSession, 'history'> | null = null;
-  private undo: { before: Record<string, Timeline>; after: Record<string, Timeline>; beforeAssets?: Record<string, MediaAsset>; afterAssets?: Record<string, MediaAsset>; bytes: number }[] = [];
+  private undo: { before: Record<string, Timeline>; after: Record<string, Timeline>; beforeAssets?: Record<string, MediaAsset>; afterAssets?: Record<string, MediaAsset>; beforeTranscripts?: Record<string, Transcript>; afterTranscripts?: Record<string, Transcript>; beforeShorts?: Record<string, ShortProject>; afterShorts?: Record<string, ShortProject>; bytes: number }[] = [];
   private redo: typeof this.undo = [];
   private fingerprint: string | null = null;
   private pending: Promise<unknown> = Promise.resolve();
@@ -150,11 +152,17 @@ export class ProjectService {
     const operation = command.operation;
     const beforeAssets = operation.type === 'relinkAsset' ? { [operation.assetId]: state.project.mediaAssets[operation.assetId] } : undefined;
     const afterAssets = operation.type === 'relinkAsset' ? { [operation.assetId]: planned.mediaAssets[operation.assetId] } : undefined;
-    if (JSON.stringify([before, beforeAssets]) === JSON.stringify([after, afterAssets])) return this.current()!;
-    const bytes = Buffer.byteLength(JSON.stringify([before, after, beforeAssets, afterAssets]));
+    const transcriptOperation = operation.type === 'addTranscript' || operation.type === 'updateTranscriptSegment' || operation.type === 'deleteTranscript';
+    const beforeTranscripts = transcriptOperation ? structuredClone(state.project.transcripts ?? {}) : undefined;
+    const afterTranscripts = transcriptOperation ? structuredClone(planned.transcripts ?? {}) : undefined;
+    const shortOperation = operation.type === 'saveShort' || operation.type === 'deleteShort';
+    const beforeShorts = shortOperation ? structuredClone(state.project.shorts ?? {}) : undefined;
+    const afterShorts = shortOperation ? structuredClone(planned.shorts ?? {}) : undefined;
+    if (JSON.stringify([before, beforeAssets, beforeTranscripts, beforeShorts]) === JSON.stringify([after, afterAssets, afterTranscripts, afterShorts])) return this.current()!;
+    const bytes = Buffer.byteLength(JSON.stringify([before, after, beforeAssets, afterAssets, beforeTranscripts, afterTranscripts, beforeShorts, afterShorts]));
     if (bytes > 32 * 1024 * 1024) throw new ProjectError('HISTORY_LIMIT', 'Edit exceeds the history memory budget.');
-    this.commitTimelines(after, afterAssets);
-    this.undo.push({ before, after, beforeAssets, afterAssets, bytes }); this.redo = [];
+    this.commitTimelines(after, afterAssets, afterTranscripts, afterShorts);
+    this.undo.push({ before, after, beforeAssets, afterAssets, beforeTranscripts, afterTranscripts, beforeShorts, afterShorts, bytes }); this.redo = [];
     while (this.undo.length > 100 || this.undo.reduce((sum, entry) => sum + entry.bytes, 0) > 32 * 1024 * 1024) this.undo.shift();
     return this.current()!;
   }
@@ -165,15 +173,20 @@ export class ProjectService {
       const entry = from.at(-1);
       if (!entry) throw new ProjectError('EMPTY_HISTORY', `Nothing to ${direction}.`);
       // History deliberately restores track locks as part of the original action.
-      this.commitTimelines(direction === 'undo' ? entry.before : entry.after, direction === 'undo' ? entry.beforeAssets : entry.afterAssets);
+      this.commitTimelines(direction === 'undo' ? entry.before : entry.after, direction === 'undo' ? entry.beforeAssets : entry.afterAssets,
+        direction === 'undo' ? entry.beforeTranscripts : entry.afterTranscripts, direction === 'undo' ? entry.beforeShorts : entry.afterShorts);
       from.pop(); to.push(entry);
       return this.current()!;
     });
   }
-  private commitTimelines(timelines: Record<string, Timeline>, assets?: Record<string, MediaAsset>) {
+  private commitTimelines(timelines: Record<string, Timeline>, assets?: Record<string, MediaAsset>, transcripts?: Record<string, Transcript>, shorts?: Record<string, ShortProject>) {
     const state = this.state!;
-    state.project = parseProject({ ...state.project, timelines: structuredClone(timelines), mediaAssets: { ...state.project.mediaAssets, ...structuredClone(assets ?? {}) }, revision: state.project.revision + 1,
-      updatedAt: new Date(Math.max(Date.now(), Date.parse(state.project.updatedAt) + 1)).toISOString() });
+    const next = { ...state.project, timelines: structuredClone(timelines), mediaAssets: { ...state.project.mediaAssets, ...structuredClone(assets ?? {}) }, revision: state.project.revision + 1,
+      updatedAt: new Date(Math.max(Date.now(), Date.parse(state.project.updatedAt) + 1)).toISOString() } as Record<string, unknown>;
+    // An empty transcript map is omitted so legacy projects keep their original shape.
+    if (transcripts !== undefined) { if (Object.keys(transcripts).length) next.transcripts = structuredClone(transcripts); else delete next.transcripts; }
+    if (shorts !== undefined) { if (Object.keys(shorts).length) next.shorts = structuredClone(shorts); else delete next.shorts; }
+    state.project = parseProject(next);
     state.dirty = true; state.warning = null;
   }
   update(value: unknown) {

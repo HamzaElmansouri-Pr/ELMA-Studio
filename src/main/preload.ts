@@ -24,5 +24,15 @@ const api: DesktopApi = {
   updateProject: request => ipcRenderer.invoke(channels.updateProject, request),
   saveProject: request => ipcRenderer.invoke(channels.saveProject, request),
   detectFfprobe: () => ipcRenderer.invoke(channels.detectFfprobe),
+  detectTranscription: () => ipcRenderer.invoke(channels.detectTranscription),
+  startTranscription: request => ipcRenderer.invoke(channels.startTranscription, request),
+  transcriptionStatus: () => ipcRenderer.invoke(channels.transcriptionStatus),
+  cancelTranscription: () => ipcRenderer.invoke(channels.cancelTranscription),
+  exportTranscript: request => ipcRenderer.invoke(channels.exportTranscript, request),
+  importTranscript: request => ipcRenderer.invoke(channels.importTranscript, request),
+  startShortsExport: request => ipcRenderer.invoke(channels.startShortsExport, request),
+  shortsExportStatus: () => ipcRenderer.invoke(channels.shortsExportStatus),
+  cancelShortsExport: request => ipcRenderer.invoke(channels.cancelShortsExport, request),
+  chooseDirectory: () => ipcRenderer.invoke(channels.chooseDirectory),
 };
 contextBridge.exposeInMainWorld('elma', Object.freeze(api));

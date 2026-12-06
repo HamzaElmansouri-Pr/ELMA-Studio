@@ -1,4 +1,6 @@
 import {TextStyleSchema} from '../shared/text.ts';
+import {TranscriptSchema} from '../shared/transcript.ts';
+import {ShortProjectSchema} from '../shared/shorts.ts';
 import {AnimatedPropertySchema,sliceAnimation} from '../shared/animation.ts';
 import { MediaAssetSchema } from '../shared/media.ts';
 import { validateRelink } from './relink.ts';
@@ -11,6 +13,11 @@ import type { Clip, Timeline } from '../shared/timeline.ts';
 const uuid = z.uuid();
 export const OperationSchema = z.discriminatedUnion('type', [
   z.strictObject({type:z.literal('addTextClips'),trackId:uuid.optional(),cues:z.array(z.strictObject({start:TimeSchema,duration:TimeSchema,text:TextStyleSchema})).min(1).max(512)}),
+  z.strictObject({type:z.literal('addTranscript'),transcript:TranscriptSchema}),
+  z.strictObject({type:z.literal('updateTranscriptSegment'),transcriptId:uuid,segmentId:uuid,text:z.string().max(4000).optional(),start:TimeSchema.optional(),duration:TimeSchema.optional()}),
+  z.strictObject({type:z.literal('deleteTranscript'),transcriptId:uuid}),
+  z.strictObject({type:z.literal('saveShort'),short:ShortProjectSchema}),
+  z.strictObject({type:z.literal('deleteShort'),shortId:uuid}),
   z.strictObject({type:z.literal('setClipEnabled'),clipId:uuid,enabled:z.boolean()}),
   z.strictObject({type:z.literal('updateText'),clipId:uuid,text:TextStyleSchema}),
   z.strictObject({ type: z.literal('relinkAsset'), assetId: uuid, replacement: MediaAssetSchema }),
@@ -77,6 +84,26 @@ export function planCommand(input: Project, value: unknown, allocate = () => cry
     if(!trackId){trackId=allocate();timeline.trackIds.push(trackId);timeline.tracks[trackId]={id:trackId,name:'Titles / subtitles',kind:'video',enabled:true,locked:false,gainDb:0};}
     const track=unlocked(trackId);if(track.kind!=='video')fail('INCOMPATIBLE_TRACK','Text requires a video track.');
     for(const cue of operation.cues){const id=allocate();timeline.clips[id]={id,trackId,label:cue.text.content.slice(0,80),enabled:true,start:cue.start,sourceIn:zero,duration:cue.duration,source:{kind:'text',text:cue.text}};}
+  } else if (operation.type === 'addTranscript') {
+    if (!project.mediaAssets[operation.transcript.assetId]) fail('MISSING_ASSET', 'Transcript must reference an existing media asset.');
+    (project.transcripts ??= {})[operation.transcript.id] = operation.transcript;
+  } else if (operation.type === 'updateTranscriptSegment') {
+    const transcript = project.transcripts?.[operation.transcriptId]; if (!transcript) fail('MISSING_TRANSCRIPT', 'Select an existing transcript.');
+    const segment = transcript.segments.find(s => s.id === operation.segmentId); if (!segment) fail('MISSING_SEGMENT', 'Select an existing transcript segment.');
+    if (operation.text !== undefined) segment.text = operation.text;
+    if (operation.start !== undefined) segment.start = operation.start;
+    if (operation.duration !== undefined) segment.duration = operation.duration;
+    if (compare(segment.duration, zero) <= 0) fail('INVALID_SEGMENT', 'Segment duration must be positive.');
+  } else if (operation.type === 'deleteTranscript') {
+    if (!project.transcripts?.[operation.transcriptId]) fail('MISSING_TRANSCRIPT', 'Select an existing transcript.');
+    delete project.transcripts[operation.transcriptId];
+  } else if (operation.type === 'saveShort') {
+    if (!project.timelines[operation.short.timelineId]) fail('MISSING_TIMELINE', 'Short must reference an existing timeline.');
+    if (operation.short.transcriptId && !project.transcripts?.[operation.short.transcriptId]) fail('MISSING_TRANSCRIPT', 'Short must reference an existing transcript.');
+    (project.shorts ??= {})[operation.short.id] = operation.short;
+  } else if (operation.type === 'deleteShort') {
+    if (!project.shorts?.[operation.shortId]) fail('MISSING_SHORT', 'Select an existing Short.');
+    delete project.shorts[operation.shortId];
   } else if (operation.type === 'relinkAsset') {
     validateRelink(project, operation.assetId, operation.replacement);
     project.mediaAssets[operation.assetId] = operation.replacement;
