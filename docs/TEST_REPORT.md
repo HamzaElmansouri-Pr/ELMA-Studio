@@ -81,6 +81,31 @@ Verified from `verification.json` and `reopen-metrics.json`:
   library, not a host media toolchain.
 - `resources/THIRD_PARTY_NOTICES.txt` is present in the package.
 
+## Shorts acceptance
+
+`scripts/release-acceptance/shorts.mjs` drives the real Electron window against a
+deterministic fixture: 120 s of `testsrc2` video and a 440 Hz sine bed, plus a
+14-cue SRT transcript imported through the transcript panel. The transcript is a
+labelled SRT fixture, not Whisper output, because no Whisper model is installed
+on this machine.
+
+The run discovered 4 candidates, customised three independently (distinct start
+frames, frame counts, layouts and caption presets), saved the Shorts project,
+exported a batch and reopened the project. Result: `SHORTS ACCEPTANCE PASS`.
+
+Exported files, verified with `ffprobe -count_frames`:
+
+| Frames | Dimensions | Video | Audio | Duration |
+| --- | --- | --- | --- | --- |
+| 60 | 1080×1920 | h264 / yuv420p | aac 48 kHz stereo | 2.000 s |
+| 66 | 1080×1920 | h264 / yuv420p | aac 48 kHz stereo | 2.200 s |
+| 72 | 1080×1920 | h264 / yuv420p | aac 48 kHz stereo | 2.400 s |
+
+Frame counts match the requested ranges exactly and audio duration matches video
+duration in every file. Source `scene.mp4` and `music.wav` checksums were
+unchanged after the run. A decoded frame from the second export shows the
+bold-highlight caption wrapped onto two lines inside the frame.
+
 ## Not covered
 
 - Hardware-accelerated decoding and presentation.
