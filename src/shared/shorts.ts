@@ -6,6 +6,8 @@ import { parseProject, ProjectError } from './project.ts';
 import type { Project } from './project.ts';
 import type { Clip, Track } from './timeline.ts';
 import type { MediaAsset } from './media.ts';
+import { TextStyleSchema } from './text.ts';
+import type { TextStyle } from './text.ts';
 
 const uuid = z.uuid();
 
@@ -100,6 +102,37 @@ export const layoutPresets = [
 ] as const;
 export type LayoutPresetId = typeof layoutPresets[number]['id'];
 
+// Caption presets only set fields the existing drawtext compiler already supports, so
+// preview and export cannot diverge. No preset claims word-level karaoke timing.
+export const captionPresets = [
+  { id: 'clean-documentary', label: 'Clean documentary', style: { font: 'sans', fontSize: 44, color: '#ffffff', alignment: 'center', anchor: 'bottom', background: false, shadow: true } },
+  { id: 'bold-highlight', label: 'Bold highlighted', style: { font: 'sans', fontSize: 56, color: '#ffe066', alignment: 'center', anchor: 'bottom', background: true, shadow: true } },
+  { id: 'minimal-educational', label: 'Minimal educational', style: { font: 'serif', fontSize: 40, color: '#f2f2f2', alignment: 'center', anchor: 'bottom', background: false, shadow: false } },
+  { id: 'high-contrast', label: 'High contrast', style: { font: 'mono', fontSize: 48, color: '#000000', alignment: 'center', anchor: 'bottom', background: true, shadow: false } },
+  { id: 'creator-custom', label: 'Creator custom', style: { font: 'sans', fontSize: 46, color: '#ffffff', alignment: 'center', anchor: 'bottom', background: true, shadow: true } },
+] as const;
+export type CaptionPresetId = typeof captionPresets[number]['id'];
+
+export function captionStyle(preset: string, content: string): TextStyle {
+  const found = captionPresets.find(p => p.id === preset) ?? captionPresets[0];
+  return TextStyleSchema.parse({ ...found.style, content: wrapCaption(content) });
+}
+
+// Greedy wrap at a bounded character count. The renderer has no text metrics, so this
+// is a deterministic approximation rather than measured line breaking.
+export function wrapCaption(text: string, limit = 42): string {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let line = '';
+  for (const word of words) {
+    if (!line) { line = word; continue; }
+    if ((line + ' ' + word).length <= limit) line += ' ' + word;
+    else { lines.push(line); line = word; }
+  }
+  if (line) lines.push(line);
+  return lines.slice(0, 4).join('\n');
+}
+
 export const ShortEditSchema = z.strictObject({
   candidateId: uuid, startFrame: z.number().int().nonnegative(), frameCount: z.number().int().positive().max(9000),
   aspect: z.enum(['9:16', '1:1', '4:5']), layout: z.enum(['center', 'fit', 'split']),
@@ -113,6 +146,32 @@ export const ShortProjectSchema = z.strictObject({
   edits: z.record(uuid, ShortEditSchema), updatedAt: z.iso.datetime(),
 });
 export type ShortProject = z.infer<typeof ShortProjectSchema>;
+
+export interface ShortCaption { start: Time; duration: Time; text: TextStyle }
+
+// Captions for one Short, re-based onto frame 0 and clipped to the range. Word-level
+// highlighting is deliberately absent: the transcription path does not produce verified
+// word timings, so claiming karaoke synchronisation would be false.
+export function shortCaptions(transcript: Transcript, edit: ShortEdit, fps: Fps): ShortCaption[] {
+  const start = frameTime(edit.startFrame, fps), end = frameTime(edit.startFrame + edit.frameCount, fps);
+  const cues: ShortCaption[] = [];
+  let previousEnd = zero;
+  for (const segment of transcript.segments) {
+    const content = segment.text.trim();
+    if (!content) continue;
+    const segmentEnd = add(segment.start, segment.duration);
+    if (compare(segment.start, end) >= 0 || compare(segmentEnd, start) <= 0) continue;
+    const left = compare(segment.start, start) > 0 ? segment.start : start;
+    const right = compare(segmentEnd, end) < 0 ? segmentEnd : end;
+    const cueStart = frameTime(framesFloor(subtract(left, start), fps), fps);
+    const cueEnd = frameTime(framesFloor(subtract(right, start), fps), fps);
+    if (compare(cueEnd, cueStart) <= 0 || compare(cueStart, previousEnd) < 0) continue;
+    previousEnd = cueEnd;
+    cues.push({ start: cueStart, duration: subtract(cueEnd, cueStart), text: captionStyle(edit.captionPreset, content) });
+    if (cues.length === 512) break;
+  }
+  return cues;
+}
 
 export interface DerivedShort { project: Project; startFrame: number; frameCount: number; width: number; height: number }
 
