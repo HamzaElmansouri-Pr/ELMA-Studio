@@ -10,22 +10,24 @@ On Linux Mint 22.x:
 ```bash
 sudo apt update
 sudo apt install -y ffmpeg util-linux coreutils fonts-dejavu-core libfuse2t64
-chmod +x ELMA-Studio-1.0.0-rc.1-x64.AppImage
-./ELMA-Studio-1.0.0-rc.1-x64.AppImage --software-video
+chmod +x ELMA-Studio-1.0.0-rc.1-x86_64.AppImage
+./ELMA-Studio-1.0.0-rc.1-x86_64.AppImage --software-video
 ```
 
 Mint 21 uses `libfuse2` instead of `libfuse2t64`. If FUSE is unavailable, extract
 without mounting and launch the extracted application:
 
 ```bash
-./ELMA-Studio-1.0.0-rc.1-x64.AppImage --appimage-extract
+./ELMA-Studio-1.0.0-rc.1-x86_64.AppImage --appimage-extract
 ./squashfs-root/AppRun --software-video
 ```
 
-Run as a regular user with a desktop session. Do not disable Chromium's sandbox
-as an installation workaround. Software video is available when GPU decoding is
-unusable. Actual packaged GUI startup has not been accepted under the operator's
-no-GUI testing policy.
+Run as a regular user with a desktop session. The packaged desktop entry runs
+`AppRun %U` without `--no-sandbox`; the bundled AppRun launcher adds that flag only
+when the host cannot create unprivileged user namespaces. Do not disable Chromium's
+sandbox as an installation workaround. The window class is `elma-studio`, matching
+the installed `.desktop` entry. Software video is available when GPU decoding is
+unusable.
 
 Required host tools: ffmpeg/ffprobe, sha256sum and prlimit. The tested FFmpeg build
 is 6.1.1 with libx264, AAC, drawtext, geq, rotate, overlay and audio mixing filters.
@@ -47,7 +49,7 @@ node node_modules/electron/install.js
 npm run build:appimage -- --x64 --publish never
 ```
 
-Output is `dist-appimage/ELMA-Studio-1.0.0-rc.1-x64.AppImage`. The lockfile pins npm
+Output is `dist-appimage/ELMA-Studio-1.0.0-rc.1-x86_64.AppImage`. The lockfile pins npm
 packages. Electron/tool downloads require network on an uncached installation.
 To use the already installed Electron binary without downloading it again:
 

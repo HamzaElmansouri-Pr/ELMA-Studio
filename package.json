@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "main": "dist/electron/main.cjs",
+  "desktopName": "elma-studio.desktop",
   "engines": {
     "node": ">=22.23.5"
   },
@@ -29,6 +30,7 @@
     "test:remotion-desktop": "env -u ELECTRON_RUN_AS_NODE electron scripts/remotion-desktop.cjs --software-video",
     "test:release-fixture": "node scripts/release-acceptance/generate.mjs",
     "test:release-desktop": "node scripts/release-acceptance/run.mjs",
+    "test:release-v1": "node scripts/release-acceptance/v1-features.mjs",
     "test:release-verify": "node --experimental-strip-types scripts/release-acceptance/verify.mts",
     "test:release-measure": "env -u ELECTRON_RUN_AS_NODE ELMA_ACCEPT_PHASE=measure electron scripts/release-acceptance/driver.cjs --software-video",
     "test:release-regressions": "node scripts/release-acceptance/regressions.mjs",
@@ -68,7 +70,9 @@
       ],
       "category": "AudioVideo",
       "maintainer": "ELMA Studio Team",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "syncDesktopName": true,
+      "executableArgs": []
     },
     "artifactName": "ELMA-Studio-${version}-${arch}.${ext}",
     "extraResources": [
