@@ -11,6 +11,9 @@ import { ThumbnailCache } from './thumbnails.ts';
 import { RevisionSchema } from '../shared/project.ts';
 import { ProjectService } from './projects.ts';
 import { detectFfprobe } from './probe.ts';
+import { TranscriptionService, detectTranscription } from './transcribe.ts';
+import { toSrt, toVtt } from '../shared/transcript.ts';
+import { writeFile } from 'node:fs/promises';
 import { channels } from '../shared/ipc.ts';
 import { ProjectError } from '../shared/project.ts';
 import type { Result } from '../shared/ipc.ts';
@@ -18,6 +21,7 @@ import type { Result } from '../shared/ipc.ts';
 protocol.registerSchemesAsPrivileged([{ scheme: 'elma-preview', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 const projects = new ProjectService();
 const exports = new ExportService(() => projects.current());
+const transcriptions = new TranscriptionService();
 let previews: PreviewService | undefined;
 let window: BrowserWindow;
 let closing = false;
@@ -132,6 +136,34 @@ async function createWindow() {
     return result.canceled ? null : result.filePath ?? null;
   }));
   register(channels.detectFfprobe, () => detectFfprobe(), false);
+  register(channels.detectTranscription, () => detectTranscription(), false);
+  register(channels.transcriptionStatus, () => transcriptions.status(), false);
+  register(channels.cancelTranscription, () => transcriptions.cancel(), false);
+  register(channels.startTranscription, async value => {
+    const request = RevisionSchema.extend({ assetId: z.uuid(), language: z.enum(['en', 'fr', 'ar', 'ary']) }).parse(value);
+    const state = projects.current();
+    if (state?.sessionId !== request.sessionId || state.project.revision !== request.expectedRevision)
+      throw new ProjectError('STALE_REVISION', 'Command targets an older project revision.');
+    const asset = state.project.mediaAssets[request.assetId];
+    if (!asset) throw new ProjectError('MISSING_ASSET', 'Select an existing media asset.');
+    if (asset.kind === 'image') throw new ProjectError('INCOMPATIBLE_ASSET', 'Transcription requires audio or video.');
+    if (asset.availability.status !== 'online') throw new ProjectError('MISSING_SOURCE', 'Relink the source before transcribing.');
+    return transcriptions.start({ assetId: asset.id, path: asset.locator.path, language: request.language },
+      async transcript => { await projects.edit({ sessionId: state.sessionId, command: { id: crypto.randomUUID(), projectId: state.project.id,
+        expectedRevision: projects.current()!.project.revision, origin: 'ai', intent: 'Add transcript', operation: { type: 'addTranscript', transcript } } }); });
+  }, false);
+  register(channels.exportTranscript, async value => {
+    const request = RevisionSchema.extend({ transcriptId: z.uuid(), format: z.enum(['srt', 'vtt']) }).parse(value);
+    const state = projects.current();
+    if (state?.sessionId !== request.sessionId) throw new ProjectError('STALE_REVISION', 'This project is no longer open.');
+    const transcript = state.project.transcripts?.[request.transcriptId];
+    if (!transcript) throw new ProjectError('MISSING_TRANSCRIPT', 'Select an existing transcript.');
+    const result = await dialog.showSaveDialog(window, { title: `Export ${request.format.toUpperCase()} subtitles`,
+      defaultPath: `transcript.${request.format}`, filters: [{ name: request.format.toUpperCase(), extensions: [request.format] }] });
+    if (result.canceled || !result.filePath) return null;
+    await writeFile(result.filePath, request.format === 'srt' ? toSrt(transcript.segments) : toVtt(transcript.segments), { encoding: 'utf8', flag: 'w' });
+    return result.filePath;
+  });
   if (devUrl) await window.loadURL(devUrl); else await window.loadFile(join(__dirname, '../renderer/index.html'));
 }
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -142,4 +174,4 @@ else {
 }
 
 let quitting = false;
-app.on('will-quit', event => { if (previews && !quitting) { event.preventDefault(); quitting = true; void Promise.all([previews.dispose(), exports.dispose()]).finally(() => app.quit()); } });
+app.on('will-quit', event => { if (previews && !quitting) { event.preventDefault(); quitting = true; void Promise.all([previews.dispose(), exports.dispose(), transcriptions.dispose()]).finally(() => app.quit()); } });

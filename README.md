@@ -119,6 +119,7 @@ The main process validates all mutations and owns the revision and write queue. 
 - [Foundation audit and licensing](docs/EDITOR_FOUNDATION_AUDIT.md)
 - [Implementation roadmap](docs/ROADMAP.md)
 - [Architecture decisions](docs/DECISIONS.md)
+- [Local transcription and transcript editing](docs/TRANSCRIPTION.md)
 - [Consolidated v1.0 test report](docs/TEST_REPORT.md)
 - [Preview benchmark](docs/PREVIEW_BENCHMARK.md)
 - [MP4 export evidence](docs/EXPORT_INTEGRATION.md)

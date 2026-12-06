@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { TimelineSchema, timelineIssues } from './timeline.ts';
 import { MediaAssetSchema } from './media.ts';
+import { TranscriptSchema } from './transcript.ts';
 
 export class ProjectError extends Error {
   code: string;
@@ -22,10 +23,15 @@ export const ProjectSchema = z.strictObject({
   schemaVersion: z.literal(1), id: uuid, name, revision: integer,
   createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(), settings: SettingsSchema,
   mediaAssets: z.record(uuid, MediaAssetSchema), timelines: z.record(uuid, TimelineSchema), activeTimelineId: uuid,
+  transcripts: z.record(uuid, TranscriptSchema).optional(),
   scenes: emptyMap, animations: emptyMap,
 }).superRefine((project, ctx) => {
   for (const [key, asset] of Object.entries(project.mediaAssets)) if (key !== asset.id)
     ctx.addIssue({ code: 'custom', message: 'Asset map key must match its ID' });
+  for (const [key, transcript] of Object.entries(project.transcripts ?? {})) {
+    if (key !== transcript.id) ctx.addIssue({ code: 'custom', message: 'Transcript map key must match its ID' });
+    if (!project.mediaAssets[transcript.assetId]) ctx.addIssue({ code: 'custom', message: 'Transcript must reference an existing media asset' });
+  }
   for (const message of timelineIssues(project)) ctx.addIssue({ code: 'custom', message });
   const entries = Object.entries(project.timelines);
   if (entries.length !== 1 || !project.timelines[project.activeTimelineId])

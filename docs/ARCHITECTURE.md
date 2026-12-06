@@ -162,3 +162,28 @@ window/64 per export; text adds a separate 512-clip cap and shares the unchanged
 64 kB graph limit. Worker isolation, source fingerprinting, frozen export revision,
 atomic publication, history bounds and render headroom checks remain in force.
 See [release evidence](V1_RELEASE.md) for measured versus pending verification.
+
+## Transcripts (intelligent production, workstream A)
+
+Transcripts are an optional `transcripts` map on the project, keyed by transcript
+ID and referencing an existing media asset. The field is absent in legacy
+projects and is removed again when the last transcript is deleted, so old files
+round-trip unchanged. Segments carry rational start/duration and optional word
+timings; nothing is stored as a float second.
+
+Transcript mutations are ordinary `EditingCommand` operations
+(`addTranscript`, `updateTranscriptSegment`, `deleteTranscript`) and therefore
+inherit revision checks, track-independent validation and undo. Project history
+entries carry transcripts alongside timelines and assets; before this workstream
+`applyCommand` committed only timelines, which silently discarded transcript
+edits.
+
+The transcription worker is a `prlimit`-bounded whisper.cpp child process driven
+by `src/main/transcribe.ts`, with FFmpeg extracting 16 kHz mono PCM into a
+private temporary directory that is always removed. Cancellation sends
+`SIGTERM` then `SIGKILL`, matching the existing media-process policy. Only one
+job runs at a time. Generated subtitles are ordinary text clips, so they reuse
+the existing drawtext compiler, cache identity and export path rather than adding
+a second subtitle renderer.
+
+Details and limits: [transcription](TRANSCRIPTION.md).

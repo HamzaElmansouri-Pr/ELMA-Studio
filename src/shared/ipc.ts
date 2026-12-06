@@ -3,6 +3,7 @@ import type { PreviewRequest, PreviewResult } from './preview.ts';
 import type { EditingCommand } from '../domain/commands.ts';
 import type { ImportIssue, RemotionMetadata } from './media.ts';
 import type { ProjectInput, ProjectSession, RevisionRequest } from './project.ts';
+import type { TranscriptionJob, TranscriptionStatus } from './transcript.ts';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } };
 export interface ProbeStatus { available: boolean; version: string | null; detail: string }
@@ -29,6 +30,11 @@ export interface DesktopApi {
   saveProject(request: RevisionRequest): Promise<Result<ProjectSession>>;
   setDraftDirty(dirty: boolean): Promise<Result<void>>;
   detectFfprobe(): Promise<Result<ProbeStatus>>;
+  detectTranscription(): Promise<Result<TranscriptionStatus>>;
+  startTranscription(request: RevisionRequest & { assetId: string; language: string }): Promise<Result<TranscriptionJob>>;
+  transcriptionStatus(): Promise<Result<TranscriptionJob | null>>;
+  cancelTranscription(): Promise<Result<boolean>>;
+  exportTranscript(request: RevisionRequest & { transcriptId: string; format: 'srt' | 'vtt' }): Promise<Result<string | null>>;
 }
 export const channels = {
   importSubtitles:'timeline:import-srt',
@@ -37,4 +43,6 @@ export const channels = {
   edit: 'timeline:edit', undo: 'timeline:undo', redo: 'timeline:redo',
   importRemotionRender: 'media:import-remotion', relinkMedia: 'media:relink', importMedia: 'media:import', thumbnail: 'media:thumbnail', setDraftDirty: 'project:draft', current: 'project:current', newProject: 'project:new', openProject: 'project:open',
   updateProject: 'project:update', saveProject: 'project:save', detectFfprobe: 'environment:ffprobe',
+  detectTranscription: 'transcribe:detect', startTranscription: 'transcribe:start', transcriptionStatus: 'transcribe:status',
+  cancelTranscription: 'transcribe:cancel', exportTranscript: 'transcribe:export',
 } as const;
