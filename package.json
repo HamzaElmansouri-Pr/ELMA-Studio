@@ -1,14 +1,17 @@
 {
   "name": "elma-studio",
-  "version": "0.3.0",
+  "version": "1.0.0-rc.1",
   "private": true,
   "type": "module",
   "main": "dist/electron/main.cjs",
-  "engines": { "node": ">=22.23.5" },
+  "engines": {
+    "node": ">=22.23.5"
+  },
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && node scripts/build.mjs",
+    "build:appimage": "npm run build && electron-builder --linux AppImage",
     "start": "node scripts/start.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "test:desktop": "node scripts/desktop-smoke.mjs",
@@ -45,7 +48,39 @@
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "6.3.1",
     "electron": "45.6.0",
+    "electron-builder": "^26.18.0",
     "typescript": "7.0.2",
     "vite": "8.4.1"
+  },
+  "build": {
+    "appId": "com.elma.studio",
+    "productName": "ELMA Studio",
+    "directories": {
+      "output": "dist-appimage"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "AudioVideo",
+      "maintainer": "ELMA Studio Team",
+      "icon": "build/icon.png"
+    },
+    "artifactName": "ELMA-Studio-${version}-${arch}.${ext}",
+    "extraResources": [
+      {
+        "from": "build/THIRD_PARTY_NOTICES.txt",
+        "to": "THIRD_PARTY_NOTICES.txt"
+      }
+    ]
+  },
+  "description": "Local documentary video editing for Linux Mint",
+  "license": "UNLICENSED",
+  "author": {
+    "name": "HamzaElmansouri-Pr"
   }
 }

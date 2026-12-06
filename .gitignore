@@ -4,3 +4,5 @@ node_modules/
 dist/
 .desktop-test/
 *.tsbuildinfo
+# Packaged applications and generated release outputs
+dist-appimage/
