@@ -141,3 +141,11 @@ notes. It behaves like ordinary video on the timeline, including explicit linked
 audio. **Refresh Remotion Render…** safely inspects and confirms a compatible
 replacement while retaining asset IDs and clip references. No Remotion code runs
 inside ELMA. See [scene workflow and local verification](docs/REMOTION_SCENE_ASSETS.md).
+
+### Documentary workflow acceptance
+
+The [documentary release acceptance report](docs/DOCUMENTARY_RELEASE_ACCEPTANCE.md)
+describes the reproducible 150-second Electron workflow, full restart/relink,
+post-reopen edit, decoded pixel/audio checks and complete regression runner.
+Use the report's existing-render inputs and `test:release-*` commands. Generated
+projects, renders and screenshots stay under ignored `.desktop-test/`.

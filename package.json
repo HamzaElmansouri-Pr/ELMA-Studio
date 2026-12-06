@@ -23,7 +23,12 @@
     "test:long-documentary-desktop": "env -u ELECTRON_RUN_AS_NODE ELMA_LONG_PHASE=acceptance electron scripts/long-documentary-desktop.cjs --software-video",
     "test:remotion-fixture": "node scripts/remotion-fixture.mjs",
     "test:remotion": "node --experimental-strip-types --test tests/remotion.test.ts",
-    "test:remotion-desktop": "env -u ELECTRON_RUN_AS_NODE electron scripts/remotion-desktop.cjs --software-video"
+    "test:remotion-desktop": "env -u ELECTRON_RUN_AS_NODE electron scripts/remotion-desktop.cjs --software-video",
+    "test:release-fixture": "node scripts/release-acceptance/generate.mjs",
+    "test:release-desktop": "node scripts/release-acceptance/run.mjs",
+    "test:release-verify": "node --experimental-strip-types scripts/release-acceptance/verify.mts",
+    "test:release-measure": "env -u ELECTRON_RUN_AS_NODE ELMA_ACCEPT_PHASE=measure electron scripts/release-acceptance/driver.cjs --software-video",
+    "test:release-regressions": "node scripts/release-acceptance/regressions.mjs"
   },
   "dependencies": {
     "react": "19.3.1",
