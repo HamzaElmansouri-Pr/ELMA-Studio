@@ -120,6 +120,7 @@ The main process validates all mutations and owns the revision and write queue. 
 - [Implementation roadmap](docs/ROADMAP.md)
 - [Architecture decisions](docs/DECISIONS.md)
 - [Local transcription and transcript editing](docs/TRANSCRIPTION.md)
+- [Shorts factory](docs/SHORTS.md)
 - [Consolidated v1.0 test report](docs/TEST_REPORT.md)
 - [Preview benchmark](docs/PREVIEW_BENCHMARK.md)
 - [MP4 export evidence](docs/EXPORT_INTEGRATION.md)

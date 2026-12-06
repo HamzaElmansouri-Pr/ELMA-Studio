@@ -187,3 +187,26 @@ the existing drawtext compiler, cache identity and export path rather than addin
 a second subtitle renderer.
 
 Details and limits: [transcription](TRANSCRIPTION.md).
+
+## Shorts (intelligent production, workstreams B2–B5)
+
+Shorts are an optional `shorts` map on the project, keyed by Short ID, holding a
+timeline reference, an optional transcript reference and a map of per-candidate
+edits. The schemas live in `src/shared/shorts-project.ts` rather than
+`src/shared/shorts.ts`, because `project.ts` must validate the map while
+`shorts.ts` already imports `parseProject`; keeping them together produced an
+import cycle that failed at module initialisation.
+
+Discovery, reframing geometry, caption presets and edit proposals are pure
+functions over the transcript and project. `deriveShort` composes the timeline
+range into a standalone project, so a Short cut from an edited multi-track
+timeline represents the composed result and carries linked audio once. Saving a
+Short is a `saveShort` command and therefore revision-checked and undoable.
+
+`ShortsExportService` renders approved edits through the existing range export
+plan with at most two concurrent jobs, per-job progress and cancellation, atomic
+publication, no overwrite, bounded temporary files and source fingerprint plus
+revision checks. Preview and export share the drawtext compiler, so caption
+output cannot diverge.
+
+Details and limits: [shorts](SHORTS.md).
