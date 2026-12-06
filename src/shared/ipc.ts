@@ -36,6 +36,7 @@ export interface DesktopApi {
   transcriptionStatus(): Promise<Result<TranscriptionJob | null>>;
   cancelTranscription(): Promise<Result<boolean>>;
   exportTranscript(request: RevisionRequest & { transcriptId: string; format: 'srt' | 'vtt' }): Promise<Result<string | null>>;
+  importTranscript(request: RevisionRequest & { assetId: string; language: string }): Promise<Result<TranscriptionJob | null>>;
   startShortsExport(request: RevisionRequest & { shortId: string; directory: string; prefix?: string }): Promise<Result<ShortBatch>>;
   shortsExportStatus(): Promise<Result<ShortBatch | null>>;
   cancelShortsExport(request: { jobId?: string }): Promise<Result<boolean>>;
@@ -49,6 +50,6 @@ export const channels = {
   importRemotionRender: 'media:import-remotion', relinkMedia: 'media:relink', importMedia: 'media:import', thumbnail: 'media:thumbnail', setDraftDirty: 'project:draft', current: 'project:current', newProject: 'project:new', openProject: 'project:open',
   updateProject: 'project:update', saveProject: 'project:save', detectFfprobe: 'environment:ffprobe',
   detectTranscription: 'transcribe:detect', startTranscription: 'transcribe:start', transcriptionStatus: 'transcribe:status',
-  cancelTranscription: 'transcribe:cancel', exportTranscript: 'transcribe:export',
+  cancelTranscription: 'transcribe:cancel', exportTranscript: 'transcribe:export', importTranscript: 'transcribe:import',
   startShortsExport: 'shorts:start', shortsExportStatus: 'shorts:status', cancelShortsExport: 'shorts:cancel', chooseDirectory: 'shorts:directory',
 } as const;

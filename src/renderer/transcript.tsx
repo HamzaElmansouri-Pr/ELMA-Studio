@@ -62,6 +62,16 @@ export function TranscriptPanel({ session, busy, playhead, onSeek, onEdit, onClo
     const result = await window.elma.cancelTranscription();
     if (result.ok && result.value) onMessage('Transcription cancelled');
   }
+  async function importSrt() {
+    if (!session || !assetId) return;
+    setWorking(true); onError(null);
+    try {
+      const result = await window.elma.importTranscript({ sessionId: session.sessionId, expectedRevision: session.project.revision, assetId, language });
+      if (!result.ok) throw Error(result.error.message);
+      if (result.value) { setJob(result.value); onMessage(`Imported ${result.value.transcript?.segments.length ?? 0} segments`); }
+    } catch (error) { onError(error instanceof Error ? error.message : String(error)); }
+    finally { setWorking(false); }
+  }
   async function generateSubtitles() {
     if (!transcript) return;
     const cues = transcriptCues(transcript, fps);
@@ -99,6 +109,7 @@ export function TranscriptPanel({ session, busy, playhead, onSeek, onEdit, onClo
           </select></label>
           <div className="transcript-actions">
             <button onClick={() => void start()} disabled={running || busy || working || !assetId || !status?.available}>Transcribe locally</button>
+            <button onClick={() => void importSrt()} disabled={running || busy || working || !assetId}>Import SRT</button>
             {running && <button onClick={() => void cancel()}>Cancel</button>}
           </div>
           <p className={`transcript-status ${status?.available ? 'good' : 'warn'}`}>{status ? status.detail : 'Checking local speech tools...'}</p>

@@ -14,7 +14,9 @@ import { detectFfprobe } from './probe.ts';
 import { TranscriptionService, detectTranscription } from './transcribe.ts';
 import { ShortsExportService } from './shorts-export.ts';
 import { toSrt, toVtt } from '../shared/transcript.ts';
-import { writeFile } from 'node:fs/promises';
+import { writeFile, readFile } from 'node:fs/promises';
+import { parseSrt } from '../shared/text.ts';
+import { sourceIdentity } from './media.ts';
 import { channels } from '../shared/ipc.ts';
 import { ProjectError } from '../shared/project.ts';
 import type { Result } from '../shared/ipc.ts';
@@ -161,6 +163,25 @@ async function createWindow() {
     return result.canceled || !result.filePaths[0] ? null : result.filePaths[0];
   }, false);
   register(channels.startShortsExport, value => shortsExports.start(value));
+  register(channels.importTranscript, async value => {
+    const request = RevisionSchema.extend({ assetId: z.uuid(), language: z.enum(['en', 'fr', 'ar', 'ary']) }).parse(value);
+    const state = projects.current();
+    if (state?.sessionId !== request.sessionId || state.project.revision !== request.expectedRevision)
+      throw new ProjectError('STALE_REVISION', 'Command targets an older project revision.');
+    const asset = state.project.mediaAssets[request.assetId];
+    if (!asset) throw new ProjectError('MISSING_ASSET', 'Select an existing media asset.');
+    const picked = await dialog.showOpenDialog(window, { title: 'Import SRT transcript', properties: ['openFile'], filters: [{ name: 'SubRip subtitles', extensions: ['srt'] }] });
+    if (picked.canceled || !picked.filePaths[0]) return null;
+    const cues = parseSrt(await readFile(picked.filePaths[0], 'utf8'), state.project.settings.fps);
+    if (!cues.length) throw new ProjectError('EMPTY_TRANSCRIPT', 'That SRT file contains no cues.');
+    const transcript = { id: crypto.randomUUID(), assetId: asset.id, language: request.language, model: 'imported-srt',
+      createdAt: new Date().toISOString(), source: await sourceIdentity(asset.locator.path).catch(() => ({ size: 0, mtimeMs: 0 })),
+      segments: cues.map(cue => ({ id: crypto.randomUUID(), start: cue.start, duration: cue.duration, text: cue.text.content })) };
+    const session = await projects.edit({ sessionId: state.sessionId, command: { id: crypto.randomUUID(), projectId: state.project.id,
+      expectedRevision: projects.current()!.project.revision, origin: 'ui', intent: 'Import SRT transcript', operation: { type: 'addTranscript', transcript } } });
+    return { id: crypto.randomUUID(), assetId: asset.id, status: 'succeeded', phase: 'Imported', progress: 100,
+      transcript: session.project.transcripts?.[transcript.id] ?? null, error: null, elapsedMs: 0 };
+  });
   register(channels.exportTranscript, async value => {
     const request = RevisionSchema.extend({ transcriptId: z.uuid(), format: z.enum(['srt', 'vtt']) }).parse(value);
     const state = projects.current();
