@@ -3,7 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import { link, lstat, mkdir, open, stat, unlink } from 'node:fs/promises';
 import { ProjectError } from '../../shared/project.ts';
 import { GenerationRequestSchema } from '../../shared/generation.ts';
-import type { GenerationJob, GenerationOutput, GenerationProvenance, GenerationQueue as GenerationQueueState, GenerationRequest } from '../../shared/generation.ts';
+import type { EngineId, GenerationJob, GenerationOutput, GenerationProvenance, GenerationQueue as GenerationQueueState, GenerationRequest } from '../../shared/generation.ts';
 
 export interface GenerationEngine {
   status(): Promise<{ status: 'available' | 'unavailable'; version: string | null; detail: string }>;
@@ -16,7 +16,7 @@ const MAX_CONCURRENCY = 1;
 // One bounded queue for every local engine. Only one heavy model job runs at a time so a
 // 4.6 GB model cannot be loaded twice on a 15 GB workstation.
 export class GenerationQueue {
-  private engine: GenerationEngine;
+  private engines: Map<EngineId, GenerationEngine>;
   private directory: () => string;
   private jobs: GenerationJob[] = [];
   private controllers = new Map<string, AbortController>();
@@ -24,7 +24,10 @@ export class GenerationQueue {
   private active = false;
   private began = 0;
 
-  constructor(engine: GenerationEngine, directory: () => string) { this.engine = engine; this.directory = directory; }
+  constructor(engines: Partial<Record<EngineId, GenerationEngine>>, directory: () => string) {
+    this.engines = new Map(Object.entries(engines) as [EngineId, GenerationEngine][]);
+    this.directory = directory;
+  }
 
   status(): GenerationQueueState {
     return structuredClone({ status: this.active ? 'running' : 'idle', jobs: this.jobs });
@@ -58,8 +61,10 @@ export class GenerationQueue {
     this.controllers.set(job.id, controller);
     const began = performance.now();
     try {
+      const engine = this.engines.get(request.engineId);
+      if (!engine) throw new ProjectError('ENGINE_UNAVAILABLE', `No engine is registered for ${request.engineId}.`);
       job.status = 'running'; job.phase = 'Starting engine'; job.progress = 2;
-      const result = await this.engine.generate(request, controller.signal, (phase, progress) => {
+      const result = await engine.generate(request, controller.signal, (phase, progress) => {
         job.phase = phase; job.progress = Math.max(job.progress, Math.min(99, progress));
       });
       job.output = result.output; job.provenance = result.provenance;
@@ -77,11 +82,14 @@ export class GenerationQueue {
 
 // Publishes a finished artefact without ever overwriting an existing file: the renderer writes
 // to a private temporary name, then a hard link claims the final name atomically.
-export async function publishOutput(directory: string, stem: string, write: (temporary: string) => Promise<void>): Promise<string> {
+export async function publishOutput(directory: string, stem: string, write: (temporary: string) => Promise<void>, extension = 'wav'): Promise<string> {
   await mkdir(directory, { recursive: true });
   const safe = stem.replace(/[^\w.-]+/g, '-').slice(0, 60) || 'generated';
-  const target = join(directory, `${safe}-${randomUUID().slice(0, 8)}.wav`);
-  const temporary = join(directory, `.${basename(target)}.part`);
+  const target = join(directory, `${safe}-${randomUUID().slice(0, 8)}.${extension}`);
+  // The temporary file keeps the real extension: mapcast refuses to write to a path that does
+  // not end in .mp4/.png, so a ".part" suffix made every render fail. It stays hidden and
+  // uniquely named, and is linked to the public name only after the write succeeds.
+  const temporary = join(directory, `.${basename(target)}`);
   let published = false;
   try {
     const reservation = await open(temporary, 'wx', 0o600); await reservation.close();

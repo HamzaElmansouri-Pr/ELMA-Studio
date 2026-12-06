@@ -36,7 +36,7 @@ test('a real paragraph is generated, imported, inserted at an exact frame and su
  await service.importMedia(rev(),async()=>[video]);
  await edit({type:'addTrack',kind:'audio',name:'Audio 1'});
 
- const queue=new GenerationQueue(new VoxcpmEngine(()=>directory),()=>directory);
+ const queue=new GenerationQueue({voxcpm2:new VoxcpmEngine(()=>directory)},()=>directory);
  const job=queue.enqueue({engineId:'voxcpm2',text:'The archive confirms the sequence of events in the original footage.',
   parameters:{preset:'documentary-narrator',cfg:2,timesteps:10,seed:1234,normalize:false,referenceAudio:null}});
  assert.equal(job.status,'queued');
@@ -89,7 +89,7 @@ test('a real paragraph is generated, imported, inserted at an exact frame and su
 });
 
 test('cancelling a running generation terminates the engine and publishes nothing',{skip:!enabled,timeout:600000},async()=>{
- const queue=new GenerationQueue(new VoxcpmEngine(()=>directory),()=>directory);
+ const queue=new GenerationQueue({voxcpm2:new VoxcpmEngine(()=>directory)},()=>directory);
  const job=queue.enqueue({engineId:'voxcpm2',text:'This paragraph is cancelled before it can finish.',
   parameters:{preset:'documentary-narrator',cfg:2,timesteps:10,seed:null,normalize:false,referenceAudio:null}});
  await new Promise(resolve=>setTimeout(resolve,4000));

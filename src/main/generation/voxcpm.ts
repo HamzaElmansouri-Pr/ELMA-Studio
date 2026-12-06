@@ -79,6 +79,7 @@ export class VoxcpmEngine implements GenerationEngine {
   }
 
   async generate(request: GenerationRequest, signal: AbortSignal, onProgress: (phase: string, progress: number) => void) {
+    if (request.engineId !== 'voxcpm2') throw new ProjectError('ENGINE_MISMATCH', 'This engine only synthesises speech.');
     const found = await detectVoxcpm();
     if (!found.python || !found.model) throw new ProjectError('ENGINE_UNAVAILABLE', found.detail);
     const inputs: GenerationProvenance['inputs'] = [];
