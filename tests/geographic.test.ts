@@ -1,7 +1,58 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { chmod, mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { MapSceneSchema, mapPresets, mapPresetIds, toMapcastScene } from '../src/shared/geographic.ts';
 import { GenerationRequestSchema, GenerationOutputSchema } from '../src/shared/generation.ts';
+import { MapcastEngine } from '../src/main/generation/mapcast.ts';
+
+// A stub that reports the pinned version but writes an unusable file, so the adapter's
+// validation path runs without the real engine or any network access.
+async function stubEngine() {
+  const root = await mkdtemp(join(tmpdir(), 'mapcast-stub-'));
+  const pkg = join(root, 'node_modules', 'mapcast');
+  await mkdir(join(pkg, 'bin'), { recursive: true });
+  await writeFile(join(pkg, 'package.json'), JSON.stringify({ name: 'mapcast', version: '0.1.1' }));
+  const binary = join(pkg, 'bin', 'mapcast.js');
+  await writeFile(binary, `#!/usr/bin/env node\nconst i=process.argv.indexOf('-o');\nif(i<0){process.stdout.write('mapcast 0.1.1\\n');process.exit(0);}\nrequire('node:fs').writeFileSync(process.argv[i+1],'not a video');\n`);
+  await chmod(binary, 0o755);
+  return { root, binary, output: join(root, 'out') };
+}
+
+test('a corrupt render is rejected before publication and leaves nothing behind', async () => {
+  const stub = await stubEngine();
+  const previous = process.env.ELMA_MAPCAST_BIN;
+  process.env.ELMA_MAPCAST_BIN = stub.binary;
+  try {
+    const engine = new MapcastEngine(() => stub.output);
+    const request = GenerationRequestSchema.parse({
+      engineId: 'mapcast', text: 'corrupt', parameters: { preset: 'historical-paper-map', previewAt: null, scene: MapSceneSchema.parse({ highlights: [{ country: 'Morocco' }] }) },
+    });
+    await assert.rejects(engine.generate(request, new AbortController().signal, () => undefined), /INVALID_OUTPUT|no video stream|ffprobe/i);
+    assert.deepEqual(await readdir(stub.output).catch(() => []), [], 'nothing is published and no temporary file remains');
+  } finally {
+    if (previous === undefined) delete process.env.ELMA_MAPCAST_BIN; else process.env.ELMA_MAPCAST_BIN = previous;
+  }
+});
+
+test('a cancelled render publishes nothing', async () => {
+  const stub = await stubEngine();
+  const previous = process.env.ELMA_MAPCAST_BIN;
+  process.env.ELMA_MAPCAST_BIN = stub.binary;
+  try {
+    const engine = new MapcastEngine(() => stub.output);
+    const request = GenerationRequestSchema.parse({
+      engineId: 'mapcast', text: 'cancelled', parameters: { preset: 'historical-paper-map', previewAt: null, scene: MapSceneSchema.parse({ highlights: [{ country: 'Morocco' }] }) },
+    });
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(engine.generate(request, controller.signal, () => undefined), /CANCELLED|cancelled/i);
+    assert.deepEqual(await readdir(stub.output).catch(() => []), []);
+  } finally {
+    if (previous === undefined) delete process.env.ELMA_MAPCAST_BIN; else process.env.ELMA_MAPCAST_BIN = previous;
+  }
+});
 
 test('a scene needs a highlight or a data map', () => {
   assert.throws(() => MapSceneSchema.parse({ highlights: [] }), /at least one highlighted country/);
