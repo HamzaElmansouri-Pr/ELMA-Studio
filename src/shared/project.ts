@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { TimelineSchema, timelineIssues } from './timeline.ts';
 import { MediaAssetSchema } from './media.ts';
 import { TranscriptSchema } from './transcript.ts';
-import { ShortProjectSchema } from './shorts.ts';
+import { ShortProjectSchema } from './shorts-project.ts';
 
 export class ProjectError extends Error {
   code: string;
