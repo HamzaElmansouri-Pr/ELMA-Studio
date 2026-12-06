@@ -1,11 +1,12 @@
 # ELMA Studio 1.0 release candidate
 
 Development branch: `release/v1.0-rc.1`. Accepted main is
-`7b440072b0871bddf67ed20b4aa2ce4a62a0fd2b`. Candidate base is
-`f07ea93f6761fe238db7a24e51d28e822b354570`, including unmerged PR #4 acceptance
-and PR #5 playback work. They are explicit review dependencies, not accepted
-main changes. Main will not be merged or overwritten automatically. Local
-AppImage work is preserved for inspection in workstream G.
+`3a3907ac895d8f20a474d869bd4585506abfdc6b` (PR #4 merged). PR #5 head
+`f07ea93f6761fe238db7a24e51d28e822b354570` is merged into
+`test/documentary-release-acceptance` as
+`fce9dee650d9c6f727281152cfd99e265c56dee3`, which is this candidate's base and
+contains both review dependencies. Main is not merged or overwritten. The
+AppImage is built from this branch.
 
 ## A — Playback stability
 
@@ -23,7 +24,8 @@ Typecheck/build and affected tests run per relevant change. Previously passed
 unchanged tests are reused. One consolidated GUI/export/package acceptance phase
 is reserved for the release candidate; individual workstreams do not launch GUI
 or long documentary exports. Any skipped or invalid final integration checks
-remain explicit release blockers. No fully accepted v1.0 claim is made yet.
+remain explicit release blockers. See the consolidated
+[test report](TEST_REPORT.md) for measured results.
 
 ## B — Video transitions
 
@@ -103,3 +105,32 @@ source warnings, export cancellation and keyboard trim paths were source-reviewe
 and retained. Typecheck/build passed. These small UI corrections have no claimed
 manual GUI verification; laptop layout, dragging and shortcut acceptance are part
 of the consolidated release check.
+
+## Consolidated release acceptance
+
+One GUI/export/package pass was run on this host against this branch. Full numbers
+are in the [test report](TEST_REPORT.md).
+
+- Unit/contract suite: 94 of 94 passed.
+- `test:release-v1`: dissolve, opacity keyframes, title, two SRT cues, save,
+  reopen and a 150-frame export verified with FFprobe.
+- `test:release-desktop`: create and reopen phases passed, including a 150 s
+  1080p export of 4500 frames with audio-boundary and pixel parity checks.
+- `test:desktop`: timeline drag/drop, trims, lock rejection, seek, split/delete,
+  undo/redo and save passed.
+- Packaged AppImage launched, rendered the workspace and detected FFprobe.
+
+## Known limitations
+
+- The historical export-replay timeout is unresolved; the saved MP4 decodes
+  correctly with FFmpeg, but the original browser failure could not be reproduced.
+- Hardware-accelerated decoding and presentation are untested; `--software-video`
+  is the verified path.
+- Only the Linux Mint 22.x family on X11 was exercised. Wayland, other
+  distributions and non-x86_64 architectures are unverified.
+- Rebuilds are not byte-reproducible.
+- FFmpeg and FFprobe are host requirements and are not bundled.
+- Text scale, rotation and video transitions on text clips are unavailable by
+  design; font coverage depends on installed DejaVu fonts.
+- No audio ducking, AI transcription or online subtitle generation.
+- This is a release candidate for independent review. Main is not merged.

@@ -2,7 +2,7 @@
 
 A Linux-first, local-first video editor for technical documentaries.
 
-**1.0.0-rc.1 review candidate:** multi-track editing, transitions, keyframes, titles/SRT, audio finishing and local H.264/AAC export. GUI/package acceptance and long-playback validation remain pending. See the [user guide](docs/USER_GUIDE.md), [Linux release instructions](docs/LINUX_RELEASE.md) and [release evidence/known limitations](docs/V1_RELEASE.md).
+**1.0.0-rc.1 review candidate:** multi-track editing, transitions, keyframes, titles/SRT, audio finishing and local H.264/AAC export. Consolidated GUI, export and packaged-AppImage acceptance passed on this branch. See the [user guide](docs/USER_GUIDE.md), [Linux release instructions](docs/LINUX_RELEASE.md), [release evidence/known limitations](docs/V1_RELEASE.md) and [consolidated test report](docs/TEST_REPORT.md).
 
 ## Linux Mint installation
 
@@ -119,6 +119,7 @@ The main process validates all mutations and owns the revision and write queue. 
 - [Foundation audit and licensing](docs/EDITOR_FOUNDATION_AUDIT.md)
 - [Implementation roadmap](docs/ROADMAP.md)
 - [Architecture decisions](docs/DECISIONS.md)
+- [Consolidated v1.0 test report](docs/TEST_REPORT.md)
 - [Preview benchmark](docs/PREVIEW_BENCHMARK.md)
 - [MP4 export evidence](docs/EXPORT_INTEGRATION.md)
 - [Multi-track editing evidence](docs/MULTITRACK_EDITING.md)
