@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { createReadStream } from 'node:fs';
 import { access, constants, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +25,13 @@ const modelCandidates = () => [
 
 const script = join(import.meta.dirname, '../../../scripts/voice/generate.py');
 const TIMEOUT = 45 * 60 * 1000;
+const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+// Torch reserves a large virtual address space that has little to do with resident memory,
+// so the FFmpeg 4 GiB address-space cap cannot be reused. Measured on this machine, a real
+// CPU generation peaks at 11.1 GiB RSS and 18.2 GiB VSZ, so the cap sits above that with
+// headroom while still stopping a runaway allocation. A 16 GiB cap was tried first and
+// killed the engine during model load, which is why this is measured rather than guessed.
+const ADDRESS_SPACE_LIMIT = process.env.ELMA_VOXCPM_AS_LIMIT ?? '25769803776';
 
 async function executable(path: string) {
   try { await access(path, constants.X_OK); return true; } catch { return false; }
@@ -35,7 +43,7 @@ async function directory(path: string) {
 
 async function sha256(path: string) {
   const hash = createHash('sha256');
-  hash.update(await readFile(path));
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
   return hash.digest('hex');
 }
 
@@ -80,29 +88,40 @@ export class VoxcpmEngine implements GenerationEngine {
         inputs.push({ path: request.parameters.referenceAudio, size: info.size, mtimeMs: info.mtimeMs });
       } catch { throw new ProjectError('MISSING_REFERENCE', 'The reference audio file is missing.'); }
     }
-    const path = await publishOutput(this.output(), 'narration', temporary => this.run(found.python!, temporary, JSON.stringify({
-      text: request.text, modelPath: found.model, cfg: request.parameters.cfg, timesteps: request.parameters.timesteps,
-      seed: request.parameters.seed, normalize: request.parameters.normalize, referenceAudio: request.parameters.referenceAudio,
-      outputPath: temporary,
-    }), signal, onProgress));
-    const info = await stat(path);
-    const meta = await this.probe(path);
+    let meta = { duration: 0, sampleRate: 0, channels: 0 }, digest = '', bytes = 0;
+    // Everything is validated against the private temporary file, so a file that fails any
+    // check is never linked into place and no invalid asset can be retained.
+    const path = await publishOutput(this.output(), 'narration', async temporary => {
+      await this.run(found.python!, temporary, JSON.stringify({
+        text: request.text, modelPath: found.model, cfg: request.parameters.cfg, timesteps: request.parameters.timesteps,
+        seed: request.parameters.seed, normalize: request.parameters.normalize, referenceAudio: request.parameters.referenceAudio,
+        outputPath: temporary,
+      }), signal, onProgress);
+      const info = await stat(temporary);
+      if (info.size === 0) throw new ProjectError('EMPTY_OUTPUT', 'The engine produced an empty file.');
+      if (info.size > MAX_OUTPUT_BYTES) throw new ProjectError('OUTPUT_TOO_LARGE', `Generated audio exceeded the ${MAX_OUTPUT_BYTES} byte limit.`);
+      meta = await this.probe(temporary, signal);
+      if (!(meta.duration > 0) || !(meta.sampleRate > 0) || !(meta.channels > 0))
+        throw new ProjectError('INVALID_OUTPUT', 'Generated audio has no usable duration, sample rate or channel count.');
+      digest = await sha256(temporary);
+      bytes = info.size;
+    });
     const provenance: GenerationProvenance = {
       provider: 'local-generation', engineId: 'voxcpm2', engineVersion: found.version ?? 'unknown',
       model: found.model.split('/').slice(-3).join('/'),
       parameters: { preset: request.parameters.preset, cfg: request.parameters.cfg, timesteps: request.parameters.timesteps,
         seed: request.parameters.seed ?? 'random', normalize: request.parameters.normalize, text: request.text },
-      generatedAt: new Date().toISOString(), inputs, outputSha256: await sha256(path),
+      generatedAt: new Date().toISOString(), inputs, outputSha256: digest,
       recipe: `voxcpm2 preset=${request.parameters.preset} cfg=${request.parameters.cfg} timesteps=${request.parameters.timesteps}`,
     };
-    const output: GenerationOutput = { path, bytes: info.size, durationSeconds: meta.duration, sampleRate: meta.sampleRate, channels: meta.channels };
+    const output: GenerationOutput = { path, bytes, durationSeconds: meta.duration, sampleRate: meta.sampleRate, channels: meta.channels };
     return { output, provenance };
   }
 
   private run(python: string, temporary: string, payload: string, signal: AbortSignal, onProgress: (phase: string, progress: number) => void) {
     return new Promise<void>((resolve, reject) => {
       if (signal.aborted) { reject(new ProjectError('CANCELLED', 'Generation was cancelled.')); return; }
-      const child = spawn(python, [script, temporary], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: true });
+      const child = spawn('prlimit', [`--as=${ADDRESS_SPACE_LIMIT}`, '--', python, script, temporary], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: true, env: { ...process.env, MALLOC_ARENA_MAX: '2', OMP_NUM_THREADS: process.env.OMP_NUM_THREADS ?? '8' } });
       let buffer = '', errors = '', failure: Error | null = null, killer: ReturnType<typeof setTimeout> | undefined;
       const stop = (error: Error) => {
         if (failure) return;
@@ -139,9 +158,9 @@ export class VoxcpmEngine implements GenerationEngine {
     });
   }
 
-  private async probe(path: string) {
+  private async probe(path: string, signal: AbortSignal) {
     const { runMediaProcess } = await import('../media-process.ts');
-    const raw = JSON.parse(await runMediaProcess('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', path], new AbortController().signal, 60000));
+    const raw = JSON.parse(await runMediaProcess('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', path], signal, 60000));
     const audio = raw.streams?.find((s: { codec_type: string }) => s.codec_type === 'audio');
     if (!audio) throw new ProjectError('INVALID_OUTPUT', 'The engine produced no audio stream.');
     return { duration: Number(audio.duration ?? raw.format?.duration ?? 0), sampleRate: Number(audio.sample_rate ?? 0), channels: Number(audio.channels ?? 0) };
