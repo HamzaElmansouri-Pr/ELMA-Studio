@@ -162,6 +162,14 @@ svg {
   grid-template-columns:var(--left) 7px minmax(320px,1fr) 7px var(--right) 7px minmax(300px,380px);
 }
 .panel.shorts { display:flex; flex-direction:column; min-height:0; }
+.panel.voice { display:flex; flex-direction:column; min-height:0; }
+.voice-body { display:flex; flex-direction:column; gap:8px; min-height:0; overflow:auto; padding:8px 10px 12px; }
+.voice-body label { display:flex; flex-direction:column; gap:3px; font-size:11px; color:#9aa3b2; }
+.voice-body textarea, .voice-body input, .voice-body select { background:#12151a; border:1px solid #30353e; color:#e6e9ef; border-radius:5px; padding:4px 6px; font-size:12px; font-family:inherit; }
+.voice-controls { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.voice-job { display:flex; flex-direction:column; gap:3px; font-size:11px; color:#9aa3b2; border:1px solid #30353e; border-radius:6px; padding:6px 8px; background:#15181e; }
+.voice-job em { color:#ff8a80; font-style:normal; }
+.voice-body audio { width:100%; }
 .shorts-body { display:flex; flex-direction:column; gap:8px; min-height:0; overflow:auto; padding:8px 10px 12px; }
 .shorts-controls { display:flex; flex-direction:column; gap:6px; }
 .shorts-controls label, .shorts-fields label, .shorts-export label { display:flex; flex-direction:column; gap:3px; font-size:11px; color:#9aa3b2; }

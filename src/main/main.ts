@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { ExportService } from './export.ts';
 import { PreviewService } from './preview.ts';
 import { previewResponse } from './preview-protocol.ts';
+import { generationResponse } from './generation/protocol.ts';
 import { z } from 'zod';
 import { ThumbnailCache } from './thumbnails.ts';
 import { RevisionSchema } from '../shared/project.ts';
@@ -13,19 +14,24 @@ import { ProjectService } from './projects.ts';
 import { detectFfprobe } from './probe.ts';
 import { TranscriptionService, detectTranscription } from './transcribe.ts';
 import { ShortsExportService } from './shorts-export.ts';
+import { GenerationQueue } from './generation/queue.ts';
+import { VoxcpmEngine, detectVoxcpm } from './generation/voxcpm.ts';
 import { toSrt, toVtt } from '../shared/transcript.ts';
 import { writeFile, readFile } from 'node:fs/promises';
 import { parseSrt } from '../shared/text.ts';
 import { sourceIdentity } from './media.ts';
 import { channels } from '../shared/ipc.ts';
+import { EngineStatusSchema } from '../shared/generation.ts';
 import { ProjectError } from '../shared/project.ts';
 import type { Result } from '../shared/ipc.ts';
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'elma-preview', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: 'elma-preview', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }, { scheme: 'elma-generated', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 const projects = new ProjectService();
 const exports = new ExportService(() => projects.current());
 const transcriptions = new TranscriptionService();
 const shortsExports = new ShortsExportService(() => projects.current());
+const generationOutput = () => join(app.getPath('userData'), 'generated');
+const generations = new GenerationQueue(new VoxcpmEngine(generationOutput), generationOutput);
 let previews: PreviewService | undefined;
 let window: BrowserWindow;
 let closing = false;
@@ -63,6 +69,7 @@ function register<T>(channel: string, action: (value: unknown) => Promise<T> | T
 async function createWindow() {
   previews = new PreviewService(join(app.getPath('userData'), 'cache', 'previews'), () => projects.current());
   protocol.handle('elma-preview', request => previewResponse(request, previews!));
+  protocol.handle('elma-generated', request => generationResponse(request, generationOutput()));
   window = new BrowserWindow({ width: 1480, height: 980, minWidth: 1000, minHeight: 720,
     title: 'ELMA Studio', backgroundColor: '#101216', show: false,
     webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
@@ -163,6 +170,25 @@ async function createWindow() {
     return result.canceled || !result.filePaths[0] ? null : result.filePaths[0];
   }, false);
   register(channels.startShortsExport, value => shortsExports.start(value));
+  register(channels.generationEngines, async () => {
+    const found = await detectVoxcpm();
+    return [EngineStatusSchema.parse({
+      id: 'voxcpm2', label: 'VoxCPM2 voice', version: found.version,
+      status: found.python && found.model ? 'available' : 'unavailable', detail: found.detail,
+      capabilities: ['narration', 'paragraph-generation', 'reference-audio'],
+      resources: { device: 'cpu', modelBytes: found.model ? 4957000000 : null, memoryBytes: null },
+    })];
+  }, false);
+  register(channels.startGeneration, value => generations.enqueue(value));
+  register(channels.generationStatus, () => generations.status(), false);
+  register(channels.cancelGeneration, value => generations.cancel((value as { jobId?: string } | undefined)?.jobId), false);
+  register(channels.importGeneration, async value => {
+    const request = RevisionSchema.extend({ jobId: z.uuid() }).parse(value);
+    const job = generations.status().jobs.find(entry => entry.id === request.jobId);
+    if (!job?.output || !job.provenance) throw new ProjectError('MISSING_OUTPUT', 'That generation has no published output.');
+    return projects.importMedia({ sessionId: request.sessionId, expectedRevision: request.expectedRevision },
+      async () => [job.output!.path], undefined, job.provenance);
+  });
   register(channels.importTranscript, async value => {
     const request = RevisionSchema.extend({ assetId: z.uuid(), language: z.enum(['en', 'fr', 'ar', 'ary']) }).parse(value);
     const state = projects.current();
@@ -204,4 +230,4 @@ else {
 }
 
 let quitting = false;
-app.on('will-quit', event => { if (previews && !quitting) { event.preventDefault(); quitting = true; void Promise.all([previews.dispose(), exports.dispose(), transcriptions.dispose(), shortsExports.dispose()]).finally(() => app.quit()); } });
+app.on('will-quit', event => { if (previews && !quitting) { event.preventDefault(); quitting = true; void Promise.all([previews.dispose(), exports.dispose(), transcriptions.dispose(), shortsExports.dispose(), generations.dispose()]).finally(() => app.quit()); } });

@@ -1,6 +1,8 @@
 import {open} from 'node:fs/promises';
 import {parseSrt} from '../shared/text.ts';
 import { remotionAsset } from './remotion.ts';
+import { generatedAsset } from './generation/asset.ts';
+import type { GenerationProvenance } from '../shared/generation.ts';
 import { RemotionMetadataSchema } from '../shared/media.ts';
 import type { RemotionMetadata } from '../shared/media.ts';
 import { hashAsset } from './relink.ts';
@@ -78,7 +80,7 @@ export class ProjectService {
     const request = RevisionSchema.extend({ metadata: RemotionMetadataSchema }).parse(value);
     return this.importMedia({ sessionId: request.sessionId, expectedRevision: request.expectedRevision }, chooseFiles, request.metadata);
   }
-  importMedia(value: unknown, chooseFiles: () => Promise<string[]>, remotion?: RemotionMetadata) {
+  importMedia(value: unknown, chooseFiles: () => Promise<string[]>, remotion?: RemotionMetadata, generation?: GenerationProvenance) {
     return this.queue(async () => {
       const state = this.checked(value), files = await chooseFiles();
       if (files.length > 100) throw new ProjectError('IMPORT_LIMIT', 'Import at most 100 files at a time.');
@@ -87,7 +89,7 @@ export class ProjectService {
       for (const file of files) {
         try {
           const inspected = await hashAsset(await probeMedia(file));
-          const asset = remotion ? remotionAsset(inspected, remotion) : inspected;
+          const asset = remotion ? remotionAsset(inspected, remotion) : generation ? generatedAsset(inspected, generation) : inspected;
           const duplicate = Object.values(mediaAssets).find(existing => existing.locator.path === asset.locator.path &&
             existing.identity.size === asset.identity.size && existing.identity.mtimeMs === asset.identity.mtimeMs &&
             (!existing.contentHash || existing.contentHash === asset.contentHash));

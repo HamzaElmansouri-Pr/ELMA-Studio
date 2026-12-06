@@ -106,6 +106,21 @@ duration in every file. Source `scene.mp4` and `music.wav` checksums were
 unchanged after the run. A decoded frame from the second export shows the
 bold-highlight caption wrapped onto two lines inside the frame.
 
+## Voice Studio acceptance
+
+`tests/voice-acceptance.test.ts` runs against the real installed VoxCPM2 engine when
+`ELMA_VOICE_ACCEPTANCE=1` is set and skips otherwise. Result on this machine: 3/3 pass.
+
+| Check | Result |
+| --- | --- |
+| Engine detection | interpreter and 4.58 GB weights found |
+| Real paragraph generation | 127 s end to end, 48 kHz mono WAV |
+| Import and exact-frame insertion | survives save and reopen |
+| Cancellation | engine terminated, nothing published |
+
+Measured CPU cost: 43.1 s to load weights, 79.0 s to synthesise 3.68 s of audio, roughly
+21× slower than real time. No NVIDIA GPU is present; generation ran on CPU in bfloat16.
+
 ## Not covered
 
 - Hardware-accelerated decoding and presentation.

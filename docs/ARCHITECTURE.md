@@ -210,3 +210,20 @@ revision checks. Preview and export share the drawtext compiler, so caption
 output cannot diverge.
 
 Details and limits: [shorts](SHORTS.md).
+
+## Local generation (generative production)
+
+`src/shared/generation.ts` defines engine identity, availability, capabilities, a closed
+parameter schema, job state, output metadata and provenance. `src/main/generation/queue.ts`
+runs one heavy job at a time with cooperative cancellation, process-tree termination,
+retained-job bounds and atomic publication that never overwrites.
+
+Engines are child processes of the main process. The renderer and project files cannot
+name an executable: the adapter holds the allowlisted interpreter path and passes a typed
+JSON payload, so no user or model text reaches a shell.
+
+The VoxCPM2 adapter detects an existing installation and never installs one. Generated
+audio becomes an ordinary media asset with provenance and is inserted through the normal
+`addClip` command, so revision checks and undo apply unchanged.
+
+Details and measured timings: [generation](GENERATION.md).

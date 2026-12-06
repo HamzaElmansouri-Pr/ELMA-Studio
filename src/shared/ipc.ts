@@ -5,6 +5,7 @@ import type { ImportIssue, RemotionMetadata } from './media.ts';
 import type { ProjectInput, ProjectSession, RevisionRequest } from './project.ts';
 import type { TranscriptionJob, TranscriptionStatus } from './transcript.ts';
 import type { ShortBatch } from '../main/shorts-export.ts';
+import type { EngineStatus, GenerationJob, GenerationQueue, GenerationRequest } from './generation.ts';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } };
 export interface ProbeStatus { available: boolean; version: string | null; detail: string }
@@ -41,6 +42,11 @@ export interface DesktopApi {
   shortsExportStatus(): Promise<Result<ShortBatch | null>>;
   cancelShortsExport(request: { jobId?: string }): Promise<Result<boolean>>;
   chooseDirectory(): Promise<Result<string | null>>;
+  generationEngines(): Promise<Result<EngineStatus[]>>;
+  startGeneration(request: GenerationRequest): Promise<Result<GenerationJob>>;
+  generationStatus(): Promise<Result<GenerationQueue>>;
+  cancelGeneration(request: { jobId?: string }): Promise<Result<boolean>>;
+  importGeneration(request: RevisionRequest & { jobId: string }): Promise<Result<ImportResult>>;
 }
 export const channels = {
   importSubtitles:'timeline:import-srt',
@@ -52,4 +58,6 @@ export const channels = {
   detectTranscription: 'transcribe:detect', startTranscription: 'transcribe:start', transcriptionStatus: 'transcribe:status',
   cancelTranscription: 'transcribe:cancel', exportTranscript: 'transcribe:export', importTranscript: 'transcribe:import',
   startShortsExport: 'shorts:start', shortsExportStatus: 'shorts:status', cancelShortsExport: 'shorts:cancel', chooseDirectory: 'shorts:directory',
+  generationEngines: 'generation:engines', startGeneration: 'generation:start', generationStatus: 'generation:status',
+  cancelGeneration: 'generation:cancel', importGeneration: 'generation:import',
 } as const;
