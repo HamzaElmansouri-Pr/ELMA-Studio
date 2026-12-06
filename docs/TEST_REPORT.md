@@ -121,6 +121,24 @@ bold-highlight caption wrapped onto two lines inside the frame.
 Measured CPU cost: 43.1 s to load weights, 79.0 s to synthesise 3.68 s of audio, roughly
 21× slower than real time. No NVIDIA GPU is present; generation ran on CPU in bfloat16.
 
+## Geographic Studio acceptance
+
+`tests/geographic-acceptance.test.ts` runs against the real pinned mapcast engine when
+`ELMA_GEOGRAPHIC_ACCEPTANCE=1` is set and skips otherwise. Result on this machine: 4/4 pass.
+
+| Check | Result |
+| --- | --- |
+| Detection | mapcast `0.1.1` found, version read from its package |
+| Real render | 1920×1080 h264, 30 fps, 60 frames, 2.0 s |
+| Still preview | 1080×1920 PNG, no video produced |
+| Import and exact-frame insertion | survives save and reopen |
+| Cancellation | engine terminated, no new file published |
+
+A separate 4 s scene rendered through the CLI was verified with `ffprobe -count_frames`:
+h264, 1920×1080, `30/1`, exactly 120 frames, 4.000 s, credit
+`Borders: Natural Earth (public domain)`. A decoded frame shows Morocco highlighted with
+its label and capital marker, Spain outlined, and Natural Earth borders.
+
 ## Not covered
 
 - Hardware-accelerated decoding and presentation.
