@@ -1,3 +1,4 @@
+import { playbackTransport, maxPlaybackBytes } from '../domain/playback-transport.ts';
 import { renderTimeline } from './render-process.ts';
 import { mkdir, readdir, readFile, stat, unlink, rename } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -56,6 +57,7 @@ export class PreviewService {
   }
   private async generate(request: PreviewRequest, project: ProjectSession['project'], signal: AbortSignal): Promise<PreviewResult> {
     const began = performance.now(); await this.ready; this.check(request, signal);
+    if (request.transport === 'mse' && request.kind !== 'segment') throw new ProjectError('INVALID_RANGE', 'MSE transport requires a playback segment.');
     let plan = compilePreview(project, request.kind, request.frame);
     const identities: { file: string; identity: string }[] = [], hashes: string[] = [];
     for (const id of plan.assetIds) {
@@ -77,16 +79,17 @@ export class PreviewService {
     }
     plan = compilePreview(project, request.kind, request.frame);
     if (!this.toolVersion) this.toolVersion = (await runMediaProcess('ffmpeg', ['-version'], signal)).split('\n')[0];
-    const key = createHash('sha256').update(JSON.stringify([previewPlanVersion, this.toolVersion, plan.args, hashes])).digest('hex');
+    const renderArgs = request.transport === 'mse' ? playbackTransport(plan) : plan.args;
+    const key = createHash('sha256').update(JSON.stringify([previewPlanVersion, this.toolVersion, renderArgs, hashes])).digest('hex');
     const extension = request.kind === 'still' ? 'png' : 'mp4', file = join(this.directory, `${key}.${extension}`);
     let cacheHit = false, renderMs = 0;
-    try { await this.validate(file, plan, request.kind, signal); cacheHit = true; }
+    try { await this.validate(file, plan, request.kind, signal, request.transport); cacheHit = true; }
     catch (error) { if (signal.aborted) throw error; await unlink(file).catch(() => undefined); }
     if (!cacheHit) {
       const temporary = join(this.directory, `${key}.${randomUUID()}.part.${extension}`), renderStart = performance.now();
       try {
-        await renderTimeline(plan.args, temporary, signal, 60000);
-        await this.validate(temporary, plan, request.kind, signal);
+        await renderTimeline(renderArgs, temporary, signal, 60000);
+        await this.validate(temporary, plan, request.kind, signal, request.transport);
         this.check(request, signal); await rename(temporary, file); renderMs = performance.now() - renderStart;
       } finally { await unlink(temporary).catch(() => undefined); }
     }
@@ -98,16 +101,27 @@ export class PreviewService {
     try { await this.prune(); } catch (error) { this.published.delete(token); await unlink(file).catch(() => undefined); throw error; }
     this.check(request, signal);
     return { sequence: request.sequence, sessionId: request.sessionId, revision: request.expectedRevision, kind: request.kind,
-      url: `elma-preview://cache/${token}`, startFrame: plan.startFrame, frameCount: plan.frameCount, totalFrames: plan.totalFrames,
+      url: `elma-preview://cache/${token}`, transport: request.transport ?? 'file', startFrame: plan.startFrame, frameCount: plan.frameCount, totalFrames: plan.totalFrames,
       width: plan.width, height: plan.height, cacheHit, renderMs, totalMs: performance.now() - began };
   }
-  private async validate(file: string, plan: ReturnType<typeof compilePreview>, kind: 'still' | 'segment', signal: AbortSignal) {
-    if (!(await stat(file)).size) throw Error('Preview output is empty.');
+  private async validate(file: string, plan: ReturnType<typeof compilePreview>, kind: 'still' | 'segment', signal: AbortSignal, transport?: 'file' | 'mse') {
+    const size = (await stat(file)).size;
+    if (!size || (transport === 'mse' && size > maxPlaybackBytes)) throw Error('Preview output is empty or exceeds the bounded playback transport size.');
     const raw = JSON.parse(await runMediaProcess('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', '-i', file], signal));
     const video = raw.streams?.find((s: { codec_type: string }) => s.codec_type === 'video');
     if (!video || video.codec_name !== (kind === 'still' ? 'png' : 'h264') || video.width !== plan.width || video.height !== plan.height) throw Error('Preview dimensions could not be validated.');
     if (kind === 'segment') {
       const audio = raw.streams.find((s: { codec_type: string }) => s.codec_type === 'audio');
+      if (transport === 'mse') {
+        // Fragmented MP4 omits nb_frames. Count packets and validate exact picture
+        // duration; padded lossless audio may extend by at most one FLAC block.
+        const counted = JSON.parse(await runMediaProcess('ffprobe', ['-v', 'error', '-count_packets', '-show_streams', '-of', 'json', '-i', file], signal));
+        const v = counted.streams.find((s: { codec_type: string }) => s.codec_type === 'video');
+        const duration = Number(plan.duration.numerator) / plan.duration.denominator;
+        const [n, d] = String(video.avg_frame_rate).split('/').map(Number);
+        if (n * plan.fps.denominator !== d * plan.fps.numerator || Number(v?.nb_read_packets) !== plan.frameCount || Math.abs(Number(video.duration) - duration) > 0.001 || audio?.codec_name !== 'flac' || audio.channels !== 2 || Number(audio.sample_rate) !== 48000 || Math.abs(Number(audio.start_time)) > 1 / 48000 || Number(audio.duration) < duration - 1 / 48000 || Number(audio.duration) > duration + 0.097) throw Error('Fragmented playback transport validation failed.');
+        return;
+      }
       const [numerator, denominator] = String(video.avg_frame_rate).split('/').map(Number);
       if (numerator * plan.fps.denominator !== denominator * plan.fps.numerator || Number(video.nb_frames) !== plan.frameCount || !audio || Number(audio.sample_rate) !== 48000 || audio.channels !== 2 || audio.codec_name !== 'aac' || Math.abs(Number(audio.start_time)) > 1 / 48000 || Math.abs(Number(audio.duration) - Number(plan.duration.numerator) / plan.duration.denominator) > plan.fps.denominator / plan.fps.numerator ||
           Math.abs(Number(video.duration) - Number(plan.duration.numerator) / plan.duration.denominator) > 0.001)

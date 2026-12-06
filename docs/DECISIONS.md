@@ -104,3 +104,18 @@ the existing explicit confirmation; a stale render timestamp is removed.
 No Remotion source code, runtime, npm installation or second renderer is involved.
 [Scene asset verification](REMOTION_SCENE_ASSETS.md) records the real local render
 fixture, its test derivatives, decoded correctness and Electron evidence.
+
+## Seamless playback transport experiment — ADR-003 refinement
+
+The feature branch keeps ADR-003's single Chromium composite A/V clock and shared
+FFmpeg composition. It investigates bounded MSE append rather than independent
+HTML layers or a second compositor. The existing AAC file-preview and export
+paths remain unchanged. An isolated AAC-fragment experiment accumulated 400
+samples of displacement per 5.005-second append; it was rejected. Lossless FLAC
+in fragmented MP4 avoided encoder priming. Chromium corrupted short final FLAC
+blocks, so complete blocks plus an exact MSE append window were experimentally
+verified before implementation. Extra samples are silent transport padding only,
+not timeline edits. This is a local Electron compatibility experiment, not a
+cross-browser or seamless-performance claim; final evidence belongs in the
+focused playback milestone report. Existing graph/admission/cache/worker limits
+remain in force; there is one serial preview worker and bounded lookahead.

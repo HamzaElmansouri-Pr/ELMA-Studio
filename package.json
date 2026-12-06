@@ -28,7 +28,11 @@
     "test:release-desktop": "node scripts/release-acceptance/run.mjs",
     "test:release-verify": "node --experimental-strip-types scripts/release-acceptance/verify.mts",
     "test:release-measure": "env -u ELECTRON_RUN_AS_NODE ELMA_ACCEPT_PHASE=measure electron scripts/release-acceptance/driver.cjs --software-video",
-    "test:release-regressions": "node scripts/release-acceptance/regressions.mjs"
+    "test:release-regressions": "node scripts/release-acceptance/regressions.mjs",
+    "test:seamless-playback": "env -u ELECTRON_RUN_AS_NODE electron scripts/seamless-playback.cjs --software-video",
+    "test:seamless-verify": "node scripts/seamless-verify.mjs",
+    "test:seamless-controls": "env -u ELECTRON_RUN_AS_NODE electron scripts/seamless-controls.cjs --software-video",
+    "test:seamless-safety": "node --experimental-strip-types tests/playback.test.ts"
   },
   "dependencies": {
     "react": "19.3.1",

@@ -1,0 +1,1278 @@
+{
+  "assessment": "PARTIAL",
+  "base": {
+    "main": "7b440072b0871bddf67ed20b4aa2ce4a62a0fd2b",
+    "stackedOn": "ffc96789e49a3aad11f5426d1ecb893b4a149237",
+    "dependencyPR": 4,
+    "dependencyMerged": false
+  },
+  "environment": {
+    "os": "Linux Mint 22.3",
+    "cpu": "Ryzen 7 PRO 4750U",
+    "ramGiB": 16,
+    "node": "22.23.5",
+    "electron": "45.6.0",
+    "ffmpeg": "6.1.1",
+    "videoDecoding": "software"
+  },
+  "fixture": {
+    "durationSeconds": 150,
+    "projectFps": "30/1",
+    "videoTracks": 3,
+    "audioTracks": 4,
+    "clipInstances": 27,
+    "assetCount": 8,
+    "includes": [
+      "25-fps camera",
+      "24-fps overlay",
+      "two rendered Remotion scenes",
+      "trim and gap",
+      "rotation and transparency",
+      "continuous layered audio"
+    ]
+  },
+  "baseline": {
+    "controlledQuiescentRerun": false,
+    "note": "Same fixture and host; small transport experiments overlapped parts of initial profiling. No cold FFmpeg speedup is claimed.",
+    "trials": [
+      {
+        "segments": [
+          {
+            "startFrame": 300,
+            "renderMs": 5875.23589,
+            "requestMs": 6430.464476,
+            "cacheHit": false,
+            "decoded": 150,
+            "dropped": 0
+          },
+          {
+            "startFrame": 450,
+            "renderMs": 6474.559820000002,
+            "requestMs": 6494.216568,
+            "cacheHit": false,
+            "decoded": 150,
+            "dropped": 0
+          },
+          {
+            "startFrame": 600,
+            "renderMs": 12873.096084000004,
+            "requestMs": 13015.417393,
+            "cacheHit": false,
+            "decoded": 150,
+            "dropped": 0
+          }
+        ],
+        "boundaryGapsMs": [
+          6548.20000000298,
+          13065.90000000596
+        ]
+      },
+      {
+        "segments": [
+          {
+            "startFrame": 300,
+            "renderMs": 0,
+            "requestMs": 118.1506819999995,
+            "cacheHit": true,
+            "decoded": 150,
+            "dropped": 0
+          },
+          {
+            "startFrame": 450,
+            "renderMs": 0,
+            "requestMs": 127.93442700000014,
+            "cacheHit": true,
+            "decoded": 150,
+            "dropped": 0
+          },
+          {
+            "startFrame": 600,
+            "renderMs": 0,
+            "requestMs": 123.26640799999586,
+            "cacheHit": true,
+            "decoded": 150,
+            "dropped": 0
+          }
+        ],
+        "boundaryGapsMs": [
+          181.20000000298023,
+          171.3999999910593
+        ]
+      },
+      {
+        "segments": [
+          {
+            "startFrame": 300,
+            "renderMs": 0,
+            "requestMs": 111.85434800000075,
+            "cacheHit": true,
+            "decoded": 150,
+            "dropped": 0
+          },
+          {
+            "startFrame": 450,
+            "renderMs": 0,
+            "requestMs": 123.41352399999596,
+            "cacheHit": true,
+            "decoded": 150,
+            "dropped": 0
+          },
+          {
+            "startFrame": 600,
+            "renderMs": 0,
+            "requestMs": 119.46395399999165,
+            "cacheHit": true,
+            "decoded": 150,
+            "dropped": 0
+          }
+        ],
+        "boundaryGapsMs": [
+          172.69999998807907,
+          163.3999999910593
+        ]
+      }
+    ]
+  },
+  "initialCandidate": {
+    "steadyLookaheadSegments": 2,
+    "startupSegments": 3,
+    "peakProcessTreeRssKiB": 1094632,
+    "trials": [
+      {
+        "startSeconds": 10,
+        "startLatencyMs": 20540.59999999404,
+        "decoded": 760,
+        "dropped": 0,
+        "longTasks": [
+          {
+            "start": 2094.8999999910593,
+            "duration": 78
+          }
+        ],
+        "boundaries": [
+          {
+            "time": 5,
+            "before": {
+              "now": 27599.7,
+              "mediaTime": 4.966666,
+              "expectedDisplayTime": 27616.3,
+              "presentedFrames": 151
+            },
+            "after": {
+              "now": 27633,
+              "mediaTime": 5,
+              "expectedDisplayTime": 27649.6,
+              "presentedFrames": 152
+            },
+            "unexpectedMs": -0.03400000000070236
+          },
+          {
+            "time": 10,
+            "before": {
+              "now": 32598.6,
+              "mediaTime": 9.966666,
+              "expectedDisplayTime": 32615.3,
+              "presentedFrames": 301
+            },
+            "after": {
+              "now": 32631.9,
+              "mediaTime": 10,
+              "expectedDisplayTime": 32648.5,
+              "presentedFrames": 302
+            },
+            "unexpectedMs": -0.03399999999706438
+          },
+          {
+            "time": 15,
+            "before": {
+              "now": 37597.5,
+              "mediaTime": 14.966666,
+              "expectedDisplayTime": 37614.2,
+              "presentedFrames": 451
+            },
+            "after": {
+              "now": 37630.8,
+              "mediaTime": 15,
+              "expectedDisplayTime": 37647.4,
+              "presentedFrames": 452
+            },
+            "unexpectedMs": -0.03399999999706438
+          },
+          {
+            "time": 20,
+            "before": {
+              "now": 42596.4,
+              "mediaTime": 19.966666,
+              "expectedDisplayTime": 42613,
+              "presentedFrames": 601
+            },
+            "after": {
+              "now": 42629.7,
+              "mediaTime": 20,
+              "expectedDisplayTime": 42646.4,
+              "presentedFrames": 602
+            },
+            "unexpectedMs": -0.034000000004340336
+          }
+        ],
+        "audio": {
+          "alignmentSamples": 512,
+          "comparedSamples": 1199616,
+          "errorEnergy": 7.114118451443302e-05,
+          "boundaries": [
+            {
+              "time": 5,
+              "lag": 0,
+              "maxZeroRun": 0
+            },
+            {
+              "time": 10,
+              "lag": 0,
+              "maxZeroRun": 0
+            },
+            {
+              "time": 15,
+              "lag": 0,
+              "maxZeroRun": 0
+            },
+            {
+              "time": 20,
+              "lag": 0,
+              "maxZeroRun": 0
+            }
+          ]
+        },
+        "mediaElements": 1,
+        "maxNonStartupAddedWallMs": 16.76599999999857,
+        "inPlaybackWaits": [],
+        "prepared": [
+          {
+            "startFrame": 300,
+            "frameCount": 150,
+            "cacheHit": false,
+            "renderMs": 5524.528173,
+            "totalMs": 5831.612943,
+            "retainedSeconds": 4.999999
+          },
+          {
+            "startFrame": 450,
+            "frameCount": 150,
+            "cacheHit": false,
+            "renderMs": 4103.987412999999,
+            "totalMs": 4115.007506,
+            "retainedSeconds": 9.999999
+          },
+          {
+            "startFrame": 600,
+            "frameCount": 150,
+            "cacheHit": false,
+            "renderMs": 10183.48216,
+            "totalMs": 10292.122538,
+            "retainedSeconds": 14.999999
+          },
+          {
+            "startFrame": 750,
+            "frameCount": 150,
+            "cacheHit": false,
+            "renderMs": 5870.469873000002,
+            "totalMs": 5885.435047999996,
+            "retainedSeconds": 9.999998999999999
+          },
+          {
+            "startFrame": 900,
+            "frameCount": 150,
+            "cacheHit": false,
+            "renderMs": 4562.711053999999,
+            "totalMs": 4680.503982999995,
+            "retainedSeconds": 9.999998999999999
+          },
+          {
+            "startFrame": 1050,
+            "frameCount": 150,
+            "cacheHit": false,
+            "renderMs": 4406.192673999998,
+            "totalMs": 4420.830164999999,
+            "retainedSeconds": 9.999998999999999
+          }
+        ]
+      },
+      {
+        "startSeconds": 35,
+        "startLatencyMs": 15457.90000000596,
+        "decoded": 760,
+        "dropped": 0,
+        "longTasks": [],
+        "boundaries": [
+          {
+            "time": 5,
+            "before": {
+              "now": 68707.3,
+              "mediaTime": 4.966666,
+              "expectedDisplayTime": 68723.9,
+              "presentedFrames": 151
+            },
+            "after": {
+              "now": 68740.6,
+              "mediaTime": 5,
+              "expectedDisplayTime": 68757.3,
+              "presentedFrames": 152
+            },
+            "unexpectedMs": -0.03399999999706438
+          },
+          {
+            "time": 10,
+            "before": {
+              "now": 73706.2,
+              "mediaTime": 9.966666,
+              "expectedDisplayTime": 73722.9,
+              "presentedFrames": 301
+            },
+            "after": {
+              "now": 73739.5,
+              "mediaTime": 10,
+              "expectedDisplayTime": 73756.2,
+              "presentedFrames": 302
+            },
+            "unexpectedMs": -0.03399999999706438
+          },
+          {
+            "time": 15,
+            "before": {
+              "now": 78705.1,
+              "mediaTime": 14.966666,
+              "expectedDisplayTime": 78721.8,
+              "presentedFrames": 451
+            },
+            "after": {
+              "now": 78755.1,
+              "mediaTime": 15,
+              "expectedDisplayTime": 78755.1,
+              "presentedFrames": 452
+            },
+            "unexpectedMs": 16.666000000000025
+          },
+          {
+            "time": 20,
+            "before": {
+              "now": 83704,
+              "mediaTime": 19.966666,
+              "expectedDisplayTime": 83720.7,
+              "presentedFrames": 601
+            },
+            "after": {
+              "now": 83737.4,
+              "mediaTime": 20,
+              "expectedDisplayTime": 83754,
+              "presentedFrames": 602
+            },
+            "unexpectedMs": 0.06599999999420447
+          }
+        ],
+        "audio": {
+          "alignmentSamples": 1024,
+          "comparedSamples": 1200000,
+          "errorEnergy": 9.812264158029262e-05,
+          "boundaries": [
+            {
+              "time": 5,
+              "lag": 0,
+              "maxZeroRun": 0
+            },
+            {
+              "time": 10,
+              "lag": 0,
+              "maxZeroRun": 0
+            },
+            {
+              "time": 15,
+              "lag": 0,
+              "maxZeroRun": 0
+            },
+            {
+              "time": 20,
+              "lag": 0,
+              "maxZeroRun": 0
+            }
+          ]
+        },
+        "mediaElements": 1,
+        "maxNonStartupAddedWallMs": 49.967000000003964,
+        "inPlaybackWaits": [],
+        "prepared": [
+          {
+            "startFrame": 1050,
+            "frameCount": 150,
+            "cacheHit": true,
+            "renderMs": 0,
+            "totalMs": 171.1497059999965,
+            "retainedSeconds": 4.999999
+          },
+          {
+            "startFrame": 1200,
+            "frameCount": 150,
+            "cacheHit": false,
+            "renderMs": 8319.394852999998,
+            "totalMs": 8330.506468,
+            "retainedSeconds": 9.999999
+          },
+          {
+            "startFrame": 1350,
+            "frameCount": 150,
+            "cacheHit": false,
+            "renderMs": 6705.671025999996,
+            "totalMs": 6717.390220999994,
+            "retainedSeconds": 14.999999
+          },
+          {
+            "startFrame": 1500,
+            "frameCount": 150,
+            "cacheHit": false,
+            "renderMs": 6498.39588299999,
+            "totalMs": 6513.852329999994,
+            "retainedSeconds": 9.999998999999999
+          },
+          {
+            "startFrame": 1650,
+            "frameCount": 150,
+            "cacheHit": false,
+            "renderMs": 4279.184192999994,
+            "totalMs": 4295.488809999995,
+            "retainedSeconds": 9.999998999999999
+          },
+          {
+            "startFrame": 1800,
+            "frameCount": 150,
+            "cacheHit": false,
+            "renderMs": 4391.424602999992,
+            "totalMs": 4495.702206000002,
+            "retainedSeconds": 9.999998999999999
+          },
+          {
+            "startFrame": 1950,
+            "frameCount": 150,
+            "cacheHit": false,
+            "renderMs": 4334.790184999991,
+            "totalMs": 4348.706762999995,
+            "retainedSeconds": 9.999999000000003
+          }
+        ]
+      },
+      {
+        "startSeconds": 10,
+        "startLatencyMs": 798.5,
+        "decoded": 755,
+        "dropped": 0,
+        "longTasks": [],
+        "boundaries": [
+          {
+            "time": 5,
+            "before": {
+              "now": 94918.2,
+              "mediaTime": 4.966666,
+              "expectedDisplayTime": 94934.9,
+              "presentedFrames": 150
+            },
+            "after": {
+              "now": 94951.5,
+              "mediaTime": 5,
+              "expectedDisplayTime": 94968.1,
+              "presentedFrames": 151
+            },
+            "unexpectedMs": -0.03399999999706438
+          },
+          {
+            "time": 10,
+            "before": {
+              "now": 99917.1,
+              "mediaTime": 9.966666,
+              "expectedDisplayTime": 99933.7,
+              "presentedFrames": 300
+            },
+            "after": {
+              "now": 99950.4,
+              "mediaTime": 10,
+              "expectedDisplayTime": 99967.1,
+              "presentedFrames": 301
+            },
+            "unexpectedMs": -0.034000000011616294
+          },
+          {
+            "time": 15,
+            "before": {
+              "now": 104916,
+              "mediaTime": 14.966666,
+              "expectedDisplayTime": 104932.7,
+              "presentedFrames": 450
+            },
+            "after": {
+              "now": 104949.3,
+              "mediaTime": 15,
+              "expectedDisplayTime": 104966,
+              "presentedFrames": 451
+            },
+            "unexpectedMs": -0.03399999999706438
+          },
+          {
+            "time": 20,
+            "before": {
+              "now": 109914.9,
+              "mediaTime": 19.966666,
+              "expectedDisplayTime": 109931.6,
+              "presentedFrames": 600
+            },
+            "after": {
+              "now": 109948.2,
+              "mediaTime": 20,
+              "expectedDisplayTime": 109964.9,
+              "presentedFrames": 601
+            },
+            "unexpectedMs": -0.03399999999706438
+          }
+        ],
+        "audio": {
+          "alignmentSamples": 1024,
+          "comparedSamples": 1199104,
+          "errorEnergy": 7.114281809603977e-05,
+          "boundaries": [
+            {
+              "time": 5,
+              "lag": 0,
+              "maxZeroRun": 0
+            },
+            {
+              "time": 10,
+              "lag": 0,
+              "maxZeroRun": 0
+            },
+            {
+              "time": 15,
+              "lag": 0,
+              "maxZeroRun": 0
+            },
+            {
+              "time": 20,
+              "lag": 0,
+              "maxZeroRun": 0
+            }
+          ]
+        },
+        "mediaElements": 1,
+        "maxNonStartupAddedWallMs": 16.767000000005986,
+        "inPlaybackWaits": [],
+        "prepared": [
+          {
+            "startFrame": 300,
+            "frameCount": 150,
+            "cacheHit": true,
+            "renderMs": 0,
+            "totalMs": 168.92412900000636,
+            "retainedSeconds": 4.999999
+          },
+          {
+            "startFrame": 450,
+            "frameCount": 150,
+            "cacheHit": true,
+            "renderMs": 0,
+            "totalMs": 173.9532840000029,
+            "retainedSeconds": 9.999999
+          },
+          {
+            "startFrame": 600,
+            "frameCount": 150,
+            "cacheHit": true,
+            "renderMs": 0,
+            "totalMs": 170.57753200001025,
+            "retainedSeconds": 14.999999
+          },
+          {
+            "startFrame": 750,
+            "frameCount": 150,
+            "cacheHit": true,
+            "renderMs": 0,
+            "totalMs": 234.93562600000587,
+            "retainedSeconds": 14.999998999999999
+          },
+          {
+            "startFrame": 900,
+            "frameCount": 150,
+            "cacheHit": true,
+            "renderMs": 0,
+            "totalMs": 257.2210930000001,
+            "retainedSeconds": 14.999998999999999
+          },
+          {
+            "startFrame": 1050,
+            "frameCount": 150,
+            "cacheHit": true,
+            "renderMs": 0,
+            "totalMs": 257.2242189999961,
+            "retainedSeconds": 14.999998999999999
+          },
+          {
+            "startFrame": 1200,
+            "frameCount": 150,
+            "cacheHit": true,
+            "renderMs": 0,
+            "totalMs": 267.9168290000089,
+            "retainedSeconds": 14.999999000000003
+          }
+        ]
+      }
+    ]
+  },
+  "fullDurationInvestigation": [
+    {
+      "steadyLookaheadSegments": 2,
+      "foregroundAcceptance": false,
+      "visibility": null,
+      "decoded": 3000,
+      "dropped": 35,
+      "callbackCount": 2722,
+      "lastCallbackMediaSeconds": 90.8,
+      "underruns": [
+        {
+          "timelineSeconds": 20,
+          "durationMs": 407.30000000004657
+        },
+        {
+          "timelineSeconds": 40,
+          "durationMs": 2676.4000000000233
+        },
+        {
+          "timelineSeconds": 45,
+          "durationMs": 1921.2999999999884
+        },
+        {
+          "timelineSeconds": 100,
+          "durationMs": 1842.5
+        },
+        {
+          "timelineSeconds": 105,
+          "durationMs": 3056.5
+        }
+      ],
+      "peakProcessTreeRssKiB": 1095512,
+      "maxRetainedSeconds": 14.999999000000003,
+      "renderMsByStartFrame": [
+        {
+          "startFrame": 0,
+          "renderMs": 4212.860194000001
+        },
+        {
+          "startFrame": 150,
+          "renderMs": 4187.945974
+        },
+        {
+          "startFrame": 300,
+          "renderMs": 3784.7228019999984
+        },
+        {
+          "startFrame": 450,
+          "renderMs": 4420.466075
+        },
+        {
+          "startFrame": 600,
+          "renderMs": 10223.267210000002
+        },
+        {
+          "startFrame": 750,
+          "renderMs": 4404.467227000001
+        },
+        {
+          "startFrame": 900,
+          "renderMs": 4411.323855999995
+        },
+        {
+          "startFrame": 1050,
+          "renderMs": 4544.506271999999
+        },
+        {
+          "startFrame": 1200,
+          "renderMs": 8653.621673999995
+        },
+        {
+          "startFrame": 1350,
+          "renderMs": 6777.741728000001
+        },
+        {
+          "startFrame": 1500,
+          "renderMs": 4274.988483000001
+        },
+        {
+          "startFrame": 1650,
+          "renderMs": 4292.803816
+        },
+        {
+          "startFrame": 1800,
+          "renderMs": 4265.117863000007
+        },
+        {
+          "startFrame": 1950,
+          "renderMs": 4223.465903999997
+        },
+        {
+          "startFrame": 2100,
+          "renderMs": 4276.387541000004
+        },
+        {
+          "startFrame": 2250,
+          "renderMs": 4282.785678
+        },
+        {
+          "startFrame": 2400,
+          "renderMs": 4627.834881999996
+        },
+        {
+          "startFrame": 2550,
+          "renderMs": 4740.8140510000085
+        },
+        {
+          "startFrame": 2700,
+          "renderMs": 4861.921713000003
+        },
+        {
+          "startFrame": 2850,
+          "renderMs": 4711.3318290000025
+        },
+        {
+          "startFrame": 3000,
+          "renderMs": 10996.494783000002
+        },
+        {
+          "startFrame": 3150,
+          "renderMs": 7972.232946000004
+        },
+        {
+          "startFrame": 3300,
+          "renderMs": 4103.744455999986
+        },
+        {
+          "startFrame": 3450,
+          "renderMs": 4010.1221050000167
+        },
+        {
+          "startFrame": 3600,
+          "renderMs": 4048.6361220000254
+        },
+        {
+          "startFrame": 3750,
+          "renderMs": 4039.5199739999953
+        },
+        {
+          "startFrame": 3900,
+          "renderMs": 4193.348092
+        },
+        {
+          "startFrame": 4050,
+          "renderMs": 4079.6168570000154
+        },
+        {
+          "startFrame": 4200,
+          "renderMs": 4077.3950749999785
+        },
+        {
+          "startFrame": 4350,
+          "renderMs": 4007.8525789999985
+        }
+      ]
+    },
+    {
+      "steadyLookaheadSegments": 3,
+      "foregroundAcceptance": false,
+      "visibility": null,
+      "decoded": 4500,
+      "dropped": 2,
+      "callbackCount": 4499,
+      "lastCallbackMediaSeconds": 149.966666,
+      "underruns": [
+        {
+          "timelineSeconds": 105,
+          "durationMs": 1341.0999999999767
+        }
+      ],
+      "peakProcessTreeRssKiB": 1100580,
+      "maxRetainedSeconds": 19.999999,
+      "renderMsByStartFrame": [
+        {
+          "startFrame": 0,
+          "renderMs": 3978.5869780000003
+        },
+        {
+          "startFrame": 150,
+          "renderMs": 4048.896592
+        },
+        {
+          "startFrame": 300,
+          "renderMs": 3694.8510719999995
+        },
+        {
+          "startFrame": 450,
+          "renderMs": 4124.662407000002
+        },
+        {
+          "startFrame": 600,
+          "renderMs": 9800.047852
+        },
+        {
+          "startFrame": 750,
+          "renderMs": 4186.958781999998
+        },
+        {
+          "startFrame": 900,
+          "renderMs": 4094.7803769999955
+        },
+        {
+          "startFrame": 1050,
+          "renderMs": 4112.263843000001
+        },
+        {
+          "startFrame": 1200,
+          "renderMs": 8205.178129
+        },
+        {
+          "startFrame": 1350,
+          "renderMs": 6622.445722999997
+        },
+        {
+          "startFrame": 1500,
+          "renderMs": 4196.235026000002
+        },
+        {
+          "startFrame": 1650,
+          "renderMs": 4176.146732000001
+        },
+        {
+          "startFrame": 1800,
+          "renderMs": 4179.646909000003
+        },
+        {
+          "startFrame": 1950,
+          "renderMs": 4180.18810900001
+        },
+        {
+          "startFrame": 2100,
+          "renderMs": 4208.081313000002
+        },
+        {
+          "startFrame": 2250,
+          "renderMs": 4639.202449000004
+        },
+        {
+          "startFrame": 2400,
+          "renderMs": 4550.360260000001
+        },
+        {
+          "startFrame": 2550,
+          "renderMs": 4214.842426000003
+        },
+        {
+          "startFrame": 2700,
+          "renderMs": 4237.175451000003
+        },
+        {
+          "startFrame": 2850,
+          "renderMs": 4117.018989000004
+        },
+        {
+          "startFrame": 3000,
+          "renderMs": 11073.327170999997
+        },
+        {
+          "startFrame": 3150,
+          "renderMs": 8033.7202909999905
+        },
+        {
+          "startFrame": 3300,
+          "renderMs": 4107.706907
+        },
+        {
+          "startFrame": 3450,
+          "renderMs": 4136.949433000002
+        },
+        {
+          "startFrame": 3600,
+          "renderMs": 4208.597269000005
+        },
+        {
+          "startFrame": 3750,
+          "renderMs": 4179.343286999996
+        },
+        {
+          "startFrame": 3900,
+          "renderMs": 4180.020699000015
+        },
+        {
+          "startFrame": 4050,
+          "renderMs": 4187.331410000013
+        },
+        {
+          "startFrame": 4200,
+          "renderMs": 4223.350076999981
+        },
+        {
+          "startFrame": 4350,
+          "renderMs": 4155.8511419999995
+        }
+      ]
+    },
+    {
+      "steadyLookaheadSegments": 3,
+      "foregroundAcceptance": false,
+      "visibility": [
+        {
+          "now": 1500.3999999999069,
+          "state": "visible"
+        },
+        {
+          "now": 3913.79999999993,
+          "state": "hidden"
+        }
+      ],
+      "decoded": 4498,
+      "dropped": 29,
+      "callbackCount": 0,
+      "lastCallbackMediaSeconds": null,
+      "underruns": [
+        {
+          "timelineSeconds": 105,
+          "durationMs": 93.80000000004657
+        }
+      ],
+      "peakProcessTreeRssKiB": 1027868,
+      "maxRetainedSeconds": 19.999999,
+      "renderMsByStartFrame": [
+        {
+          "startFrame": 0,
+          "renderMs": 4035.961209
+        },
+        {
+          "startFrame": 150,
+          "renderMs": 4008.167168000001
+        },
+        {
+          "startFrame": 300,
+          "renderMs": 3677.387179000001
+        },
+        {
+          "startFrame": 450,
+          "renderMs": 4066.737758000001
+        },
+        {
+          "startFrame": 600,
+          "renderMs": 9873.400567999997
+        },
+        {
+          "startFrame": 750,
+          "renderMs": 4199.872549000003
+        },
+        {
+          "startFrame": 900,
+          "renderMs": 4130.613745999995
+        },
+        {
+          "startFrame": 1050,
+          "renderMs": 4075.4824389999994
+        },
+        {
+          "startFrame": 1200,
+          "renderMs": 8318.181600999997
+        },
+        {
+          "startFrame": 1350,
+          "renderMs": 6506.585271999997
+        },
+        {
+          "startFrame": 1500,
+          "renderMs": 4029.910235999996
+        },
+        {
+          "startFrame": 1650,
+          "renderMs": 4063.5396150000015
+        },
+        {
+          "startFrame": 1800,
+          "renderMs": 4148.396458000003
+        },
+        {
+          "startFrame": 1950,
+          "renderMs": 4070.4033879999915
+        },
+        {
+          "startFrame": 2100,
+          "renderMs": 4107.660197000005
+        },
+        {
+          "startFrame": 2250,
+          "renderMs": 4083.4448269999993
+        },
+        {
+          "startFrame": 2400,
+          "renderMs": 4113.619267999995
+        },
+        {
+          "startFrame": 2550,
+          "renderMs": 4418.372504999992
+        },
+        {
+          "startFrame": 2700,
+          "renderMs": 4519.742148999998
+        },
+        {
+          "startFrame": 2850,
+          "renderMs": 4278.485369000002
+        },
+        {
+          "startFrame": 3000,
+          "renderMs": 11005.540756000002
+        },
+        {
+          "startFrame": 3150,
+          "renderMs": 7882.829924000005
+        },
+        {
+          "startFrame": 3300,
+          "renderMs": 4056.346141999995
+        },
+        {
+          "startFrame": 3450,
+          "renderMs": 4093.283005999998
+        },
+        {
+          "startFrame": 3600,
+          "renderMs": 3978.205028000011
+        },
+        {
+          "startFrame": 3750,
+          "renderMs": 4040.511907999986
+        },
+        {
+          "startFrame": 3900,
+          "renderMs": 4121.903037000011
+        },
+        {
+          "startFrame": 4050,
+          "renderMs": 4089.091742999997
+        },
+        {
+          "startFrame": 4200,
+          "renderMs": 3984.4772149999917
+        },
+        {
+          "startFrame": 4350,
+          "renderMs": 4004.7830470000044
+        }
+      ]
+    }
+  ],
+  "finalPolicy": {
+    "startupSegments": 3,
+    "steadyLookaheadSegments": 4,
+    "segmentTargetSeconds": 5,
+    "retentionBoundSegmentDurations": 6,
+    "maxAppendBytes": 67108864,
+    "maxConcurrentPreviewWorkers": 1,
+    "diskCacheBytes": 268435456,
+    "previewInputs": 32,
+    "exportInputs": 64,
+    "workerAddressLimitGiB": 4,
+    "foregroundPerformanceVerified": false,
+    "finalPolicyPeakRssVerified": false,
+    "fullDurationAudioParityVerified": false
+  },
+  "verification": {
+    "earlierUnitTestsPassed": 83,
+    "earlierUnitTestsSkipped": 0,
+    "finalLifecycleTestsPassed": 4,
+    "finalPreviewTestsPassed": 10,
+    "finalBuildPassed": true,
+    "nativeControls": {
+      "pass": true,
+      "electron": "45.6.0",
+      "traces": [
+        {
+          "frame": 300,
+          "rapidPause": true
+        },
+        {
+          "frame": 600,
+          "rapidPause": true
+        },
+        {
+          "frame": 1200,
+          "rapidPause": true
+        },
+        {
+          "frame": 30,
+          "rapidPause": true
+        },
+        {
+          "frame": 300,
+          "rapidPause": true
+        }
+      ],
+      "seekCancellation": true,
+      "revisionEditCancellation": true,
+      "obsoleteBlobRevoked": true,
+      "undoRestoredTimeline": true,
+      "savedProjectModified": false
+    },
+    "earlierRegressions": [
+      {
+        "name": "unit",
+        "exitCode": 0,
+        "elapsedMs": 168971
+      },
+      {
+        "name": "spike-unit",
+        "exitCode": 0,
+        "elapsedMs": 140
+      },
+      {
+        "name": "typecheck",
+        "exitCode": 0,
+        "elapsedMs": 581
+      },
+      {
+        "name": "build",
+        "exitCode": 0,
+        "elapsedMs": 1379
+      },
+      {
+        "name": "test-desktop",
+        "exitCode": 0,
+        "elapsedMs": 8717
+      },
+      {
+        "name": "test-preview-desktop",
+        "exitCode": 0,
+        "elapsedMs": 32277
+      },
+      {
+        "name": "test-export-desktop",
+        "exitCode": 0,
+        "elapsedMs": 50678
+      },
+      {
+        "name": "test-multitrack-desktop",
+        "exitCode": 0,
+        "elapsedMs": 14331
+      },
+      {
+        "name": "test-multirender-desktop",
+        "exitCode": 0,
+        "elapsedMs": 67941
+      },
+      {
+        "name": "test-documentary-desktop",
+        "exitCode": 0,
+        "elapsedMs": 15438
+      },
+      {
+        "name": "test-remotion-desktop",
+        "exitCode": 0,
+        "elapsedMs": 14345
+      },
+      {
+        "name": "long-fixture",
+        "exitCode": 0,
+        "elapsedMs": 3333
+      },
+      {
+        "name": "long-preview",
+        "exitCode": 0,
+        "elapsedMs": 66227
+      },
+      {
+        "name": "long-safety",
+        "exitCode": 0,
+        "elapsedMs": 6978
+      },
+      {
+        "name": "long-electron",
+        "exitCode": 0,
+        "elapsedMs": 401819
+      },
+      {
+        "name": "long-decoded",
+        "exitCode": 0,
+        "elapsedMs": 104091
+      }
+    ],
+    "exportSha256": "50084ad7e3a042a7ca7450caaf3cea88cd942319597db53f156bf49f4464e51f",
+    "exportByteIdenticalToAccepted": true,
+    "sharedCompositorSha256": "6716d4a23e8fbc702c2cd3ae7741a3031c585aff0f03d5335b173dbeb38eb39a",
+    "unresolved": [
+      "final-policy long foreground playback",
+      "final-policy performance and peak RSS",
+      "full-length sample comparison",
+      "final Electron control rerun",
+      "multi-render reopen export replay timeout",
+      "updated 150-second release driver end-to-end rerun"
+    ]
+  },
+  "measurementLimits": [
+    "rVFC and decoder counters do not guarantee physical display presentation",
+    "WebAudio capture precedes the output device",
+    "hidden-page traces are not foreground acceptance",
+    "user chose to finish with long presentation unverified"
+  ],
+  "operatorFollowUp": {
+    "date": "2026-12-05",
+    "policy": "minimal token; no GUI acceptance",
+    "status": "PARTIAL",
+    "productionBehaviorChanged": false,
+    "timeoutCauseEstablished": false,
+    "existingTimeoutArtifact": {
+      "container": "MP4",
+      "bytes": 1312169,
+      "videoCodec": "h264",
+      "width": 1280,
+      "height": 720,
+      "fps": "30000/1001",
+      "metadataFrameCount": 181,
+      "videoDurationSeconds": 6.039367,
+      "audioCodec": "aac",
+      "sampleRate": 48000,
+      "channels": 2,
+      "audioDurationSeconds": 6.037,
+      "ffmpegFullSixSecondDecodeErrors": 0
+    },
+    "newChecksPassed": [
+      "existing failure artifact metadata",
+      "existing failure artifact full six-second A/V decode to null",
+      "driver syntax",
+      "both embedded browser scripts parse without execution",
+      "documentation links",
+      "Git whitespace"
+    ],
+    "diagnosticsAdded": [
+      "native replay window state",
+      "page visibility history",
+      "timestamped events",
+      "media buffer and playback state",
+      "decode and drop counters",
+      "media error",
+      "replay screenshot on timeout"
+    ],
+    "diagnosticRuntimeVerified": false,
+    "previousPassedChecksNotRepeated": [
+      "typecheck",
+      "build",
+      "lifecycle unit tests",
+      "preview/cache/audio unit tests",
+      "full regressions"
+    ],
+    "skipped": [
+      "Electron launches",
+      "Chromium/Playwright UI",
+      "long documentary acceptance",
+      "64-input stress",
+      "full export"
+    ],
+    "remainingRisks": [
+      "replay timeout unresolved",
+      "final-policy real-world playback and memory unverified",
+      "full-length audio/presentation acceptance unverified"
+    ]
+  }
+}
