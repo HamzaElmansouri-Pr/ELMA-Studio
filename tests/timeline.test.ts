@@ -81,7 +81,7 @@ test('invalid ranges, overlaps, stale revisions, off-grid times and locked linke
     await assert.rejects(edit(op), { code: 'TRACK_LOCKED' }); assert.deepEqual(service.current(), state);
   }
   await assert.rejects(service.update({ ...request(state), changes: { name: state.project.name, settings: defaultSettings } }), { code: 'SETTINGS_LOCKED' });
-  const malformed = structuredClone(state.project); Object.values(malformed.timelines[malformed.activeTimelineId].clips)[0].source.assetId = randomUUID();
+  const malformed = structuredClone(state.project); const malformedSource=Object.values(malformed.timelines[malformed.activeTimelineId].clips)[0].source;assert.equal(malformedSource.kind,'media');if(malformedSource.kind!=='media')throw Error('Expected media');malformedSource.assetId = randomUUID();
   assert.throws(() => parseProject(malformed), { code: 'INVALID_PROJECT' });
 });
 test('pure plans do not mutate input, rational boundaries do not drift, and half-open adjacent clips are legal', async () => {

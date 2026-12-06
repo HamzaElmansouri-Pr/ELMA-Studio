@@ -107,6 +107,7 @@ async function createWindow() {
     const result = await dialog.showOpenDialog(window, { title: 'Import Remotion Render', properties: ['openFile'], filters: [{ name: 'Rendered MP4', extensions: ['mp4'] }] });
     return result.canceled ? [] : result.filePaths.slice(0, 1);
   }));
+  register(channels.importSubtitles,value=>projects.importSubtitles(value,async()=>{const result=await dialog.showOpenDialog(window,{title:'Import SRT subtitles',properties:['openFile'],filters:[{name:'SubRip subtitles',extensions:['srt']}]});return result.canceled?null:result.filePaths[0];}));
   register(channels.importMedia, async value => {
     const request = RevisionSchema.parse(value);
     return projects.importMedia(request, async () => {

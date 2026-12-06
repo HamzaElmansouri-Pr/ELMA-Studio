@@ -80,7 +80,7 @@ export class PreviewService {
     plan = compilePreview(project, request.kind, request.frame);
     if (!this.toolVersion) this.toolVersion = (await runMediaProcess('ffmpeg', ['-version'], signal)).split('\n')[0];
     const renderArgs = request.transport === 'mse' ? playbackTransport(plan) : plan.args;
-    const key = createHash('sha256').update(JSON.stringify([previewPlanVersion, this.toolVersion, renderArgs, hashes])).digest('hex');
+    const key = createHash('sha256').update(JSON.stringify([previewPlanVersion, this.toolVersion, renderArgs, hashes, plan.textResources])).digest('hex');
     const extension = request.kind === 'still' ? 'png' : 'mp4', file = join(this.directory, `${key}.${extension}`);
     let cacheHit = false, renderMs = 0;
     try { await this.validate(file, plan, request.kind, signal, request.transport); cacheHit = true; }
@@ -88,7 +88,7 @@ export class PreviewService {
     if (!cacheHit) {
       const temporary = join(this.directory, `${key}.${randomUUID()}.part.${extension}`), renderStart = performance.now();
       try {
-        await renderTimeline(renderArgs, temporary, signal, 60000);
+        await renderTimeline(renderArgs, temporary, signal, 60000, undefined, plan.textResources);
         await this.validate(temporary, plan, request.kind, signal, request.transport);
         this.check(request, signal); await rename(temporary, file); renderMs = performance.now() - renderStart;
       } finally { await unlink(temporary).catch(() => undefined); }

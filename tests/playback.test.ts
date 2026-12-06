@@ -26,7 +26,7 @@ class Video extends EventTarget {
   pause() { this.pauses++; }
   load() {}
   removeAttribute() { this.src = ''; }
-  requestVideoFrameCallback() { return 1; }
+  requestVideoFrameCallback(_callback?: VideoFrameRequestCallback) { return 1; }
   cancelVideoFrameCallback() {}
 }
 const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -66,4 +66,14 @@ test('oversized transport is rejected before materializing its body', async t =>
   const video=new Video(),player=new TimelinePlayback(video as unknown as HTMLVideoElement,0,4500,30,{request:async frame=>segment(frame),cancel:()=>{},state:()=>{},position:()=>assert.fail('No clock advance'),segment:()=>assert.fail('No append'),error:()=>failures++});
   t.after(()=>player.dispose());await pause(50);
   assert.equal(read,false);assert.equal(failures,1);assert.equal(video.plays,0);assert.equal(env.revoked(),1);
+});
+
+test('synchronous disposal from a position observer cannot schedule another frame callback', async t => {
+  environment(t); const video=new Video(); let callback: VideoFrameRequestCallback | undefined, scheduled=0,cancelled=0;
+  video.requestVideoFrameCallback=fn=>{callback=fn;return ++scheduled;};video.cancelVideoFrameCallback=()=>{cancelled++;};
+  let player:TimelinePlayback;
+  player=new TimelinePlayback(video as unknown as HTMLVideoElement,0,150,30,{request:async frame=>({...segment(frame),totalFrames:150}),cancel:()=>{},state:()=>{},position:()=>player.dispose(),segment:()=>{},error:e=>assert.fail(e)});
+  t.after(()=>player.dispose());await pause(50);assert.equal(scheduled,1);
+  callback!(0,{mediaTime:0} as VideoFrameCallbackMetadata);
+  assert.equal(scheduled,1);assert.equal(cancelled,1);assert.equal(video.src,'');
 });

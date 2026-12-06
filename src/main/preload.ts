@@ -3,6 +3,7 @@ import type { DesktopApi } from '../shared/ipc.ts';
 import { channels } from '../shared/ipc.ts';
 
 const api: DesktopApi = {
+  importSubtitles:request=>ipcRenderer.invoke(channels.importSubtitles,request),
   chooseExport: request => ipcRenderer.invoke(channels.chooseExport, request),
   startExport: request => ipcRenderer.invoke(channels.startExport, request),
   exportStatus: id => ipcRenderer.invoke(channels.exportStatus, id),

@@ -82,7 +82,7 @@ export class ExportService {
       job.phase = 'Rendering frozen timeline'; const renderStart = performance.now();
       await renderTimeline(plan.args, temporary, signal, 24 * 3600000, microseconds => {
         job.progress = Math.max(job.progress, Math.min(99, microseconds / (seconds(plan.duration) * 10000)));
-      });
+      }, plan.textResources);
       job.renderMs = performance.now() - renderStart; job.phase = 'Validating output and sources';
       const raw = JSON.parse(await runMediaProcess('ffprobe', ['-v', 'error', '-count_frames', '-show_streams', '-show_format', '-of', 'json', '-i', temporary], signal, 24 * 3600000));
       const video = raw.streams?.find((s: { codec_type: string }) => s.codec_type === 'video'), audio = raw.streams?.find((s: { codec_type: string }) => s.codec_type === 'audio');

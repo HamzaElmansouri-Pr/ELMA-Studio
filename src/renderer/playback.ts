@@ -58,7 +58,7 @@ export class TimelinePlayback {
     if (this.disposed) return;
     // The shared media A/V clock is authoritative, including a real underrun.
     this.callbacks.position(Math.min(this.total, this.start + Math.round(metadata.mediaTime * this.fps)));
-    this.callback = this.video.requestVideoFrameCallback(this.position);
+    if (!this.disposed) this.callback = this.video.requestVideoFrameCallback(this.position);
   };
   private update(operation: () => void): Promise<void> {
     const buffer = this.buffer!;

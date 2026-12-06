@@ -8,6 +8,7 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: { code: str
 export interface ProbeStatus { available: boolean; version: string | null; detail: string }
 export interface ImportResult { session: ProjectSession; imported: number; duplicates: number; issues: ImportIssue[] }
 export interface DesktopApi {
+  importSubtitles(request:RevisionRequest):Promise<Result<ProjectSession>>;
   chooseExport(request: RevisionRequest): Promise<Result<ExportDestination | null>>;
   startExport(request: ExportStart): Promise<Result<ExportJob>>;
   exportStatus(id: string): Promise<Result<ExportJob>>;
@@ -30,6 +31,7 @@ export interface DesktopApi {
   detectFfprobe(): Promise<Result<ProbeStatus>>;
 }
 export const channels = {
+  importSubtitles:'timeline:import-srt',
   chooseExport: 'export:choose', startExport: 'export:start', exportStatus: 'export:status', cancelExport: 'export:cancel',
   preview: 'preview:request', cancelPreview: 'preview:cancel',
   edit: 'timeline:edit', undo: 'timeline:undo', redo: 'timeline:redo',
