@@ -1,0 +1,90 @@
+import { z } from 'zod';
+import { TimeSchema, add, compare, frameTime, framesFloor, seconds, subtract, zero } from './time.ts';
+import type { Fps, Time } from './time.ts';
+import type { Transcript } from './transcript.ts';
+
+const uuid = z.uuid();
+
+export const ShortCandidateSchema = z.strictObject({
+  id: uuid, start: TimeSchema, duration: TimeSchema, title: z.string().min(1).max(160),
+  reason: z.string().min(1).max(600), score: z.number().int().min(0).max(100),
+  criteria: z.strictObject({
+    hook: z.number().int().min(0).max(25), completeness: z.number().int().min(0).max(25),
+    density: z.number().int().min(0).max(25), boundary: z.number().int().min(0).max(25),
+  }),
+  segmentIds: z.array(uuid).min(1).max(200),
+});
+export type ShortCandidate = z.infer<typeof ShortCandidateSchema>;
+
+export const shortFormats = [
+  { id: 'short-15-30', label: '15–30 s', min: 15, max: 30 },
+  { id: 'short-30-60', label: '30–60 s', min: 30, max: 60 },
+  { id: 'short-60-90', label: '60–90 s', min: 60, max: 90 },
+] as const;
+export type ShortFormatId = typeof shortFormats[number]['id'];
+
+export const aspectRatios = [
+  { id: '9:16', label: 'Vertical 9:16', width: 1080, height: 1920 },
+  { id: '1:1', label: 'Square 1:1', width: 1080, height: 1080 },
+  { id: '4:5', label: 'Portrait 4:5', width: 1080, height: 1350 },
+] as const;
+export type AspectRatioId = typeof aspectRatios[number]['id'];
+
+const hooks = ['why', 'how', 'what', 'the truth', 'nobody', 'most people', 'here is', "here's", 'imagine', 'the problem', 'the reason', 'this is why', 'did you know', 'pourquoi', 'comment', 'la vérité', 'لماذا', 'كيف'];
+const closers = ['so ', 'therefore', 'in short', 'that is why', "that's why", 'in conclusion', 'finally', 'to sum up'];
+
+const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
+
+// Deterministic editorial heuristic. Scores rank candidates for a human; they are not predictions of reach.
+export function discoverShorts(transcript: Transcript, fps: Fps, format: ShortFormatId, limit = 8): ShortCandidate[] {
+  const spec = shortFormats.find(f => f.id === format) ?? shortFormats[1];
+  if (limit <= 0) return [];
+  const segments = transcript.segments.filter(s => s.text.trim());
+  if (!segments.length) return [];
+  const candidates: ShortCandidate[] = [];
+  for (let start = 0; start < segments.length; start++) {
+    let end = start, text = '';
+    while (end < segments.length) {
+      const next = text ? `${text} ${segments[end].text}` : segments[end].text;
+      const span = seconds(subtract(add(segments[end].start, segments[end].duration), segments[start].start));
+      if (span > spec.max) break;
+      text = next; end++;
+      if (span < spec.min) continue;
+      const first = segments[start], last = segments[end - 1];
+      const startTime = frameTime(framesFloor(first.start, fps), fps);
+      const endTime = frameTime(framesFloor(add(last.start, last.duration), fps), fps);
+      const duration = subtract(endTime, startTime);
+      if (compare(duration, zero) <= 0) continue;
+      const lower = text.toLowerCase();
+      const opening = first.text.trim().toLowerCase();
+      const hook = hooks.some(h => opening.startsWith(h)) ? 25 : /[?]/.test(first.text) ? 18 : words(first.text) <= 12 ? 12 : 6;
+      const complete = /[.!?…]$/.test(last.text.trim()) ? 25 : closers.some(c => lower.includes(c)) ? 20 : 10;
+      const total = words(text), spanSeconds = seconds(duration);
+      const rate = total / Math.max(1, spanSeconds);
+      const density = rate >= 2 && rate <= 4.5 ? 25 : rate >= 1.2 && rate <= 6 ? 16 : 8;
+      const boundary = end === segments.length ? 25 : 20;
+      const score = hook + complete + density + boundary;
+      candidates.push({ id: crypto.randomUUID(), start: startTime, duration, title: first.text.trim().slice(0, 160),
+        reason: `${total} words over ${spanSeconds.toFixed(1)} s at ${rate.toFixed(1)} words/s; opens with “${first.text.trim().slice(0, 60)}” and ${complete === 25 ? 'ends on a complete sentence' : 'ends mid-thought'}.`,
+        score, criteria: { hook, completeness: complete, density, boundary }, segmentIds: segments.slice(start, end).map(s => s.id) });
+    }
+  }
+  // Prefer higher scores, then longer spans, then earlier starts; never return overlapping candidates.
+  const ranked = candidates.sort((a, b) => b.score - a.score || compare(b.duration, a.duration) || compare(a.start, b.start));
+  const chosen: ShortCandidate[] = [];
+  for (const candidate of ranked) {
+    const end = add(candidate.start, candidate.duration);
+    if (chosen.some(c => compare(candidate.start, add(c.start, c.duration)) < 0 && compare(end, c.start) > 0)) continue;
+    chosen.push(candidate);
+    if (chosen.length === limit) break;
+  }
+  return chosen.sort((a, b) => compare(a.start, b.start));
+}
+
+// A vertical crop that keeps the full source height and centres horizontally, expressed in project pixels.
+export function reframeCrop(aspect: AspectRatioId, source: { width: number; height: number }) {
+  const target = aspectRatios.find(a => a.id === aspect) ?? aspectRatios[0];
+  const ratio = target.width / target.height;
+  const width = Math.min(source.width, Math.round(source.height * ratio));
+  return { x: Math.round((source.width - width) / 2), y: 0, width, height: source.height, scale: source.height / target.height };
+}
