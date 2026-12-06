@@ -2,6 +2,10 @@ import { z } from 'zod';
 import { TimeSchema, add, compare, frameTime, framesFloor, seconds, subtract, zero } from './time.ts';
 import type { Fps, Time } from './time.ts';
 import type { Transcript } from './transcript.ts';
+import { parseProject, ProjectError } from './project.ts';
+import type { Project } from './project.ts';
+import type { Clip, Track } from './timeline.ts';
+import type { MediaAsset } from './media.ts';
 
 const uuid = z.uuid();
 
@@ -87,4 +91,76 @@ export function reframeCrop(aspect: AspectRatioId, source: { width: number; heig
   const ratio = target.width / target.height;
   const width = Math.min(source.width, Math.round(source.height * ratio));
   return { x: Math.round((source.width - width) / 2), y: 0, width, height: source.height, scale: source.height / target.height };
+}
+
+export const layoutPresets = [
+  { id: 'center', label: 'Centre crop' },
+  { id: 'fit', label: 'Fit with padding' },
+  { id: 'split', label: 'Split layout' },
+] as const;
+export type LayoutPresetId = typeof layoutPresets[number]['id'];
+
+export const ShortEditSchema = z.strictObject({
+  candidateId: uuid, startFrame: z.number().int().nonnegative(), frameCount: z.number().int().positive().max(9000),
+  aspect: z.enum(['9:16', '1:1', '4:5']), layout: z.enum(['center', 'fit', 'split']),
+  offsetX: z.number().finite().min(-1000000).max(1000000), offsetY: z.number().finite().min(-1000000).max(1000000),
+  scale: z.number().finite().min(0.1).max(4), captionPreset: z.string().min(1).max(60), approved: z.boolean(),
+});
+export type ShortEdit = z.infer<typeof ShortEditSchema>;
+
+export const ShortProjectSchema = z.strictObject({
+  id: uuid, name: z.string().min(1).max(160), timelineId: uuid, transcriptId: uuid.optional(),
+  edits: z.record(uuid, ShortEditSchema), updatedAt: z.iso.datetime(),
+});
+export type ShortProject = z.infer<typeof ShortProjectSchema>;
+
+export interface DerivedShort { project: Project; startFrame: number; frameCount: number; width: number; height: number }
+
+// Builds a reproducible derived composition for one Short. The source project is never
+// mutated: clips are re-based onto frame 0, trimmed to the range, and re-linked by track
+// order. Audio follows its clip, so no audio is duplicated or dropped.
+export function deriveShort(project: Project, timelineId: string, edit: ShortEdit): DerivedShort {
+  const timeline = project.timelines[timelineId];
+  if (!timeline) throw new ProjectError('MISSING_TIMELINE', 'Select an existing timeline.');
+  const fps = project.settings.fps;
+  const start = frameTime(edit.startFrame, fps), end = frameTime(edit.startFrame + edit.frameCount, fps);
+  const target = aspectRatios.find(a => a.id === edit.aspect) ?? aspectRatios[0];
+  const trackIds = timeline.trackIds.filter(id => Object.values(timeline.clips).some(c => c.trackId === id && c.enabled && compare(c.start, end) < 0 && compare(add(c.start, c.duration), start) > 0));
+  const tracks: Record<string, Track> = {}, clips: Record<string, Clip> = {};
+  for (const id of trackIds) tracks[id] = { ...timeline.tracks[id] };
+  const used = new Set<string>();
+  for (const clip of Object.values(timeline.clips)) {
+    if (!trackIds.includes(clip.trackId) || !clip.enabled) continue;
+    const left = compare(clip.start, start) > 0 ? clip.start : start;
+    const right = compare(add(clip.start, clip.duration), end) < 0 ? add(clip.start, clip.duration) : end;
+    if (compare(right, left) <= 0) continue;
+    const shift = subtract(left, clip.start);
+    const next: Clip = { ...clip, start: subtract(left, start), duration: subtract(right, left), sourceIn: add(clip.sourceIn, shift) };
+    // A dissolve peer outside the range cannot be referenced; drop the transition instead of failing.
+    if (next.videoIn?.kind === 'dissolve') {
+      const peer = timeline.clips[next.videoIn.fromClipId];
+      const peerInside = peer && compare(peer.start, start) >= 0 && compare(add(peer.start, peer.duration), add(start, next.videoIn.duration)) >= 0;
+      if (!peerInside) next.videoIn = undefined;
+    }
+    if (next.videoOut && compare(next.videoOut, next.duration) > 0) next.videoOut = next.duration;
+    if (next.fadeIn && compare(next.fadeIn, next.duration) > 0) next.fadeIn = next.duration;
+    if (next.fadeOut && compare(next.fadeOut, next.duration) > 0) next.fadeOut = next.duration;
+    if (next.keyframes) {
+      const frames = Number(framesFloor(next.duration, fps)), kept: typeof next.keyframes = {};
+      for (const [key, keys] of Object.entries(next.keyframes)) {
+        const shifted = keys.map(k => ({ ...k, frame: k.frame - Number(framesFloor(shift, fps)) })).filter(k => k.frame >= 0 && k.frame <= frames);
+        if (shifted.length) (kept as Record<string, unknown>)[key] = shifted;
+      }
+      next.keyframes = Object.keys(kept).length ? kept : undefined;
+    }
+    if (next.source.kind === 'media') used.add(next.source.assetId);
+    clips[next.id] = next;
+  }
+  const mediaAssets: Record<string, MediaAsset> = {};
+  for (const id of used) mediaAssets[id] = project.mediaAssets[id];
+  const derived: Project = { ...project, id: crypto.randomUUID(), name: `${project.name} — Short`, revision: 0,
+    settings: { ...project.settings, width: target.width, height: target.height },
+    mediaAssets, timelines: { [timeline.id]: { ...timeline, trackIds, tracks, clips, markers: undefined } }, activeTimelineId: timeline.id,
+    transcripts: undefined, updatedAt: new Date().toISOString() };
+  return { project: parseProject(derived), startFrame: 0, frameCount: edit.frameCount, width: target.width, height: target.height };
 }
