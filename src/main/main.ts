@@ -12,6 +12,7 @@ import { RevisionSchema } from '../shared/project.ts';
 import { ProjectService } from './projects.ts';
 import { detectFfprobe } from './probe.ts';
 import { TranscriptionService, detectTranscription } from './transcribe.ts';
+import { ShortsExportService } from './shorts-export.ts';
 import { toSrt, toVtt } from '../shared/transcript.ts';
 import { writeFile } from 'node:fs/promises';
 import { channels } from '../shared/ipc.ts';
@@ -22,6 +23,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'elma-preview', privileges: { st
 const projects = new ProjectService();
 const exports = new ExportService(() => projects.current());
 const transcriptions = new TranscriptionService();
+const shortsExports = new ShortsExportService(() => projects.current());
 let previews: PreviewService | undefined;
 let window: BrowserWindow;
 let closing = false;
@@ -152,6 +154,13 @@ async function createWindow() {
       async transcript => { await projects.edit({ sessionId: state.sessionId, command: { id: crypto.randomUUID(), projectId: state.project.id,
         expectedRevision: projects.current()!.project.revision, origin: 'ai', intent: 'Add transcript', operation: { type: 'addTranscript', transcript } } }); });
   }, false);
+  register(channels.shortsExportStatus, () => shortsExports.status(), false);
+  register(channels.cancelShortsExport, value => shortsExports.cancel((value as { jobId?: string } | undefined)?.jobId), false);
+  register(channels.chooseDirectory, async () => {
+    const result = await dialog.showOpenDialog(window, { title: 'Choose Shorts output folder', properties: ['openDirectory', 'createDirectory'] });
+    return result.canceled || !result.filePaths[0] ? null : result.filePaths[0];
+  }, false);
+  register(channels.startShortsExport, value => shortsExports.start(value));
   register(channels.exportTranscript, async value => {
     const request = RevisionSchema.extend({ transcriptId: z.uuid(), format: z.enum(['srt', 'vtt']) }).parse(value);
     const state = projects.current();
@@ -174,4 +183,4 @@ else {
 }
 
 let quitting = false;
-app.on('will-quit', event => { if (previews && !quitting) { event.preventDefault(); quitting = true; void Promise.all([previews.dispose(), exports.dispose(), transcriptions.dispose()]).finally(() => app.quit()); } });
+app.on('will-quit', event => { if (previews && !quitting) { event.preventDefault(); quitting = true; void Promise.all([previews.dispose(), exports.dispose(), transcriptions.dispose(), shortsExports.dispose()]).finally(() => app.quit()); } });

@@ -4,6 +4,7 @@ import type { EditingCommand } from '../domain/commands.ts';
 import type { ImportIssue, RemotionMetadata } from './media.ts';
 import type { ProjectInput, ProjectSession, RevisionRequest } from './project.ts';
 import type { TranscriptionJob, TranscriptionStatus } from './transcript.ts';
+import type { ShortBatch } from '../main/shorts-export.ts';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } };
 export interface ProbeStatus { available: boolean; version: string | null; detail: string }
@@ -35,6 +36,10 @@ export interface DesktopApi {
   transcriptionStatus(): Promise<Result<TranscriptionJob | null>>;
   cancelTranscription(): Promise<Result<boolean>>;
   exportTranscript(request: RevisionRequest & { transcriptId: string; format: 'srt' | 'vtt' }): Promise<Result<string | null>>;
+  startShortsExport(request: RevisionRequest & { shortId: string; directory: string; prefix?: string }): Promise<Result<ShortBatch>>;
+  shortsExportStatus(): Promise<Result<ShortBatch | null>>;
+  cancelShortsExport(request: { jobId?: string }): Promise<Result<boolean>>;
+  chooseDirectory(): Promise<Result<string | null>>;
 }
 export const channels = {
   importSubtitles:'timeline:import-srt',
@@ -45,4 +50,5 @@ export const channels = {
   updateProject: 'project:update', saveProject: 'project:save', detectFfprobe: 'environment:ffprobe',
   detectTranscription: 'transcribe:detect', startTranscription: 'transcribe:start', transcriptionStatus: 'transcribe:status',
   cancelTranscription: 'transcribe:cancel', exportTranscript: 'transcribe:export',
+  startShortsExport: 'shorts:start', shortsExportStatus: 'shorts:status', cancelShortsExport: 'shorts:cancel', chooseDirectory: 'shorts:directory',
 } as const;

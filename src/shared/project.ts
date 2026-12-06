@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { TimelineSchema, timelineIssues } from './timeline.ts';
 import { MediaAssetSchema } from './media.ts';
 import { TranscriptSchema } from './transcript.ts';
+import { ShortProjectSchema } from './shorts.ts';
 
 export class ProjectError extends Error {
   code: string;
@@ -24,6 +25,7 @@ export const ProjectSchema = z.strictObject({
   createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(), settings: SettingsSchema,
   mediaAssets: z.record(uuid, MediaAssetSchema), timelines: z.record(uuid, TimelineSchema), activeTimelineId: uuid,
   transcripts: z.record(uuid, TranscriptSchema).optional(),
+  shorts: z.record(uuid, ShortProjectSchema).optional(),
   scenes: emptyMap, animations: emptyMap,
 }).superRefine((project, ctx) => {
   for (const [key, asset] of Object.entries(project.mediaAssets)) if (key !== asset.id)
@@ -31,6 +33,11 @@ export const ProjectSchema = z.strictObject({
   for (const [key, transcript] of Object.entries(project.transcripts ?? {})) {
     if (key !== transcript.id) ctx.addIssue({ code: 'custom', message: 'Transcript map key must match its ID' });
     if (!project.mediaAssets[transcript.assetId]) ctx.addIssue({ code: 'custom', message: 'Transcript must reference an existing media asset' });
+  }
+  for (const [key, short] of Object.entries(project.shorts ?? {})) {
+    if (key !== short.id) ctx.addIssue({ code: 'custom', message: 'Short map key must match its ID' });
+    if (!project.timelines[short.timelineId]) ctx.addIssue({ code: 'custom', message: 'Short must reference an existing timeline' });
+    if (short.transcriptId && !project.transcripts?.[short.transcriptId]) ctx.addIssue({ code: 'custom', message: 'Short must reference an existing transcript' });
   }
   for (const message of timelineIssues(project)) ctx.addIssue({ code: 'custom', message });
   const entries = Object.entries(project.timelines);

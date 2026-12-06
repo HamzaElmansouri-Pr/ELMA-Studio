@@ -1,5 +1,6 @@
 import {TextStyleSchema} from '../shared/text.ts';
 import {TranscriptSchema} from '../shared/transcript.ts';
+import {ShortProjectSchema} from '../shared/shorts.ts';
 import {AnimatedPropertySchema,sliceAnimation} from '../shared/animation.ts';
 import { MediaAssetSchema } from '../shared/media.ts';
 import { validateRelink } from './relink.ts';
@@ -15,6 +16,8 @@ export const OperationSchema = z.discriminatedUnion('type', [
   z.strictObject({type:z.literal('addTranscript'),transcript:TranscriptSchema}),
   z.strictObject({type:z.literal('updateTranscriptSegment'),transcriptId:uuid,segmentId:uuid,text:z.string().max(4000).optional(),start:TimeSchema.optional(),duration:TimeSchema.optional()}),
   z.strictObject({type:z.literal('deleteTranscript'),transcriptId:uuid}),
+  z.strictObject({type:z.literal('saveShort'),short:ShortProjectSchema}),
+  z.strictObject({type:z.literal('deleteShort'),shortId:uuid}),
   z.strictObject({type:z.literal('setClipEnabled'),clipId:uuid,enabled:z.boolean()}),
   z.strictObject({type:z.literal('updateText'),clipId:uuid,text:TextStyleSchema}),
   z.strictObject({ type: z.literal('relinkAsset'), assetId: uuid, replacement: MediaAssetSchema }),
@@ -94,6 +97,13 @@ export function planCommand(input: Project, value: unknown, allocate = () => cry
   } else if (operation.type === 'deleteTranscript') {
     if (!project.transcripts?.[operation.transcriptId]) fail('MISSING_TRANSCRIPT', 'Select an existing transcript.');
     delete project.transcripts[operation.transcriptId];
+  } else if (operation.type === 'saveShort') {
+    if (!project.timelines[operation.short.timelineId]) fail('MISSING_TIMELINE', 'Short must reference an existing timeline.');
+    if (operation.short.transcriptId && !project.transcripts?.[operation.short.transcriptId]) fail('MISSING_TRANSCRIPT', 'Short must reference an existing transcript.');
+    (project.shorts ??= {})[operation.short.id] = operation.short;
+  } else if (operation.type === 'deleteShort') {
+    if (!project.shorts?.[operation.shortId]) fail('MISSING_SHORT', 'Select an existing Short.');
+    delete project.shorts[operation.shortId];
   } else if (operation.type === 'relinkAsset') {
     validateRelink(project, operation.assetId, operation.replacement);
     project.mediaAssets[operation.assetId] = operation.replacement;
