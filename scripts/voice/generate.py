@@ -15,7 +15,6 @@ import numpy as np
 # Bounded output policy: a narration paragraph is never longer than this, so a runaway
 # generation cannot fill the disk or exhaust memory.
 MAX_SECONDS = 600
-MAX_BYTES = 64 * 1024 * 1024
 
 
 def emit(payload):
