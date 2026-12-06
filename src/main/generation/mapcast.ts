@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { access, constants, stat } from 'node:fs/promises';
+import { access, constants, readFile, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ProjectError } from '../../shared/project.ts';
 import { toMapcastScene } from '../../shared/geographic.ts';
 import { publishOutput } from './queue.ts';
@@ -32,7 +32,7 @@ export async function detectMapcast(): Promise<Found> {
   candidates.push(join(homedir(), '.local/share/elma/engines/mapcast/node_modules/.bin/mapcast'));
   for (const candidate of candidates) {
     if (!await executable(candidate)) continue;
-    const version = await reportedVersion(candidate);
+    const version = await reportedVersion(candidate) ?? await packageVersion(candidate);
     if (version === MAPCAST_VERSION) return { available: true, binary: candidate, version, detail: `mapcast ${version} at ${candidate}` };
     return { available: false, binary: candidate, version, detail: `mapcast at ${candidate} reports ${version ?? 'no version'}; ${MAPCAST_VERSION} is required.` };
   }
@@ -48,6 +48,17 @@ function reportedVersion(binary: string): Promise<string | null> {
     child.on('error', () => resolve(null));
     child.on('close', () => { const match = out.match(/\d+\.\d+\.\d+/); resolve(match ? match[0] : null); });
   });
+}
+
+// mapcast 0.1.1 has no --version flag: it prints usage and exits, so the flag alone cannot
+// identify the install. The version is read from the package that owns the binary instead,
+// following the .bin symlink to its real path.
+async function packageVersion(binary: string): Promise<string | null> {
+  try {
+    const real = await realpath(binary);
+    const manifest = JSON.parse(await readFile(join(dirname(real), '..', 'package.json'), 'utf8')) as { name?: string; version?: string };
+    return manifest.name === 'mapcast' && typeof manifest.version === 'string' ? manifest.version : null;
+  } catch { return null; }
 }
 
 export class MapcastEngine implements GenerationEngine {

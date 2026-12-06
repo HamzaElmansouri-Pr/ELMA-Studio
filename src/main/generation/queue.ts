@@ -86,7 +86,10 @@ export async function publishOutput(directory: string, stem: string, write: (tem
   await mkdir(directory, { recursive: true });
   const safe = stem.replace(/[^\w.-]+/g, '-').slice(0, 60) || 'generated';
   const target = join(directory, `${safe}-${randomUUID().slice(0, 8)}.${extension}`);
-  const temporary = join(directory, `.${basename(target)}.part`);
+  // The temporary file keeps the real extension: mapcast refuses to write to a path that does
+  // not end in .mp4/.png, so a ".part" suffix made every render fail. It stays hidden and
+  // uniquely named, and is linked to the public name only after the write succeeds.
+  const temporary = join(directory, `.${basename(target)}`);
   let published = false;
   try {
     const reservation = await open(temporary, 'wx', 0o600); await reservation.close();
