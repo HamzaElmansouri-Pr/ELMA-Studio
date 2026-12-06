@@ -21,6 +21,8 @@ test('every caption preset produces a schema-valid style the drawtext compiler a
  }
  assert.equal(captionStyle('bold-highlight','x').color,'#ffe066');
  assert.equal(captionStyle('high-contrast','x').background,true);
+ // The drawtext compiler draws a fixed black@0.65 box, so black text would be invisible.
+ for(const preset of captionPresets) if(preset.style.background) assert.notEqual(captionStyle(preset.id,'x').color.toLowerCase(),'#000000',`${preset.id} text must contrast with the black box`);
  assert.equal(captionStyle('unknown-preset','x').fontSize,44,'unknown presets fall back to the first preset');
 });
 test('wrapping is deterministic, bounded and never splits a word',()=>{
@@ -59,4 +61,11 @@ test('captions use the selected preset and never claim word-level timing',()=>{
  assert.equal(cues[0].text.color,'#ffe066');
  assert.equal(cues[0].text.background,true);
  assert.equal(Object.keys(cues[0]).sort().join(','),'duration,start,text','no per-word timing field is produced');
+});
+test('caption wrapping narrows as the output scale grows so text stays inside the frame',async()=>{
+ const text='Why do so many documentaries fail to explain the evidence?';
+ const longest=(value:string)=>Math.max(...value.split('\n').map(line=>line.length));
+ const wide=captionStyle('bold-highlight',text,1),narrow=captionStyle('bold-highlight',text,1080/640);
+ assert.ok(longest(narrow.content)<longest(wide.content),'scaled captions wrap earlier');
+ assert.ok(longest(narrow.content)<=32,`scaled caption lines stay bounded, got ${longest(narrow.content)}`);
 });

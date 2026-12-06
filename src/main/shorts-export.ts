@@ -96,7 +96,7 @@ export class ShortsExportService {
     // Captions are ordinary text clips on a dedicated track, so they reuse the existing compiler.
     const transcript = short.transcriptId ? project.transcripts?.[short.transcriptId] : undefined;
     if (transcript) {
-      const cues = shortCaptions(transcript, edit, project.settings.fps);
+      const cues = shortCaptions(transcript, edit, project.settings.fps, derived.width / project.settings.width);
       if (cues.length) {
         const timeline = derived.project.timelines[short.timelineId];
         const trackId = randomUUID();

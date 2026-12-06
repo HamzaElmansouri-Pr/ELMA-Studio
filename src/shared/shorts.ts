@@ -109,14 +109,17 @@ export const captionPresets = [
   { id: 'clean-documentary', label: 'Clean documentary', style: { font: 'sans', fontSize: 44, color: '#ffffff', alignment: 'center', anchor: 'bottom', background: false, shadow: true } },
   { id: 'bold-highlight', label: 'Bold highlighted', style: { font: 'sans', fontSize: 56, color: '#ffe066', alignment: 'center', anchor: 'bottom', background: true, shadow: true } },
   { id: 'minimal-educational', label: 'Minimal educational', style: { font: 'serif', fontSize: 40, color: '#f2f2f2', alignment: 'center', anchor: 'bottom', background: false, shadow: false } },
-  { id: 'high-contrast', label: 'High contrast', style: { font: 'mono', fontSize: 48, color: '#000000', alignment: 'center', anchor: 'bottom', background: true, shadow: false } },
+  { id: 'high-contrast', label: 'High contrast', style: { font: 'sans', fontSize: 48, color: '#ffffff', alignment: 'center', anchor: 'bottom', background: true, shadow: false } },
   { id: 'creator-custom', label: 'Creator custom', style: { font: 'sans', fontSize: 46, color: '#ffffff', alignment: 'center', anchor: 'bottom', background: true, shadow: true } },
 ] as const;
 export type CaptionPresetId = typeof captionPresets[number]['id'];
 
-export function captionStyle(preset: string, content: string): TextStyle {
+export function captionStyle(preset: string, content: string, scale = 1): TextStyle {
   const found = captionPresets.find(p => p.id === preset) ?? captionPresets[0];
-  return TextStyleSchema.parse({ ...found.style, content: wrapCaption(content) });
+  // The compiler scales fontSize by output width / project width, so the wrap limit has to
+  // account for that scale or captions overflow the frame edge.
+  const limit = Math.max(12, Math.floor(972 / (0.32 * found.style.fontSize * scale)));
+  return TextStyleSchema.parse({ ...found.style, content: wrapCaption(content, limit) });
 }
 
 // Greedy wrap at a bounded character count. The renderer has no text metrics, so this
@@ -191,7 +194,7 @@ export interface ShortCaption { start: Time; duration: Time; text: TextStyle }
 // Captions for one Short, re-based onto frame 0 and clipped to the range. Word-level
 // highlighting is deliberately absent: the transcription path does not produce verified
 // word timings, so claiming karaoke synchronisation would be false.
-export function shortCaptions(transcript: Transcript, edit: ShortEdit, fps: Fps): ShortCaption[] {
+export function shortCaptions(transcript: Transcript, edit: ShortEdit, fps: Fps, scale = 1): ShortCaption[] {
   const start = frameTime(edit.startFrame, fps), end = frameTime(edit.startFrame + edit.frameCount, fps);
   const cues: ShortCaption[] = [];
   let previousEnd = zero;
@@ -206,7 +209,7 @@ export function shortCaptions(transcript: Transcript, edit: ShortEdit, fps: Fps)
     const cueEnd = frameTime(framesFloor(subtract(right, start), fps), fps);
     if (compare(cueEnd, cueStart) <= 0 || compare(cueStart, previousEnd) < 0) continue;
     previousEnd = cueEnd;
-    cues.push({ start: cueStart, duration: subtract(cueEnd, cueStart), text: captionStyle(edit.captionPreset, content) });
+    cues.push({ start: cueStart, duration: subtract(cueEnd, cueStart), text: captionStyle(edit.captionPreset, content, scale) });
     if (cues.length === 512) break;
   }
   return cues;
@@ -259,6 +262,6 @@ export function deriveShort(project: Project, timelineId: string, edit: ShortEdi
   const derived: Project = { ...project, id: crypto.randomUUID(), name: `${project.name} — Short`, revision: 0,
     settings: { ...project.settings, width: target.width, height: target.height },
     mediaAssets, timelines: { [timeline.id]: { ...timeline, trackIds, tracks, clips, markers: undefined } }, activeTimelineId: timeline.id,
-    transcripts: undefined, updatedAt: new Date().toISOString() };
+    transcripts: undefined, shorts: undefined, updatedAt: new Date().toISOString() };
   return { project: parseProject(derived), startFrame: 0, frameCount: edit.frameCount, width: target.width, height: target.height };
 }

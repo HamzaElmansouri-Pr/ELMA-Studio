@@ -105,6 +105,18 @@ test('a dissolve whose peer falls outside the range is dropped rather than left 
  const derived=deriveShort(withDissolve,timelineId,edit({startFrame:150,frameCount:60}));
  for(const clip of Object.values(derived.project.timelines[timelineId].clips))assert.equal(clip.videoIn,undefined);
 });
+test('a derived Short drops the project shorts map so it validates without its transcript',async()=>{
+ const f=await fixture(),source=f.service.current()!.project,timelineId=source.activeTimelineId;
+ // A saved Short references a transcript that the derived composition does not carry.
+ const withShort=structuredClone(source);
+ const shortId=randomUUID(),transcriptId=randomUUID();
+ withShort.transcripts={[transcriptId]:{id:transcriptId,assetId:f.videoAsset.id,language:'en',model:'imported-srt',
+  createdAt:new Date().toISOString(),source:{size:1,mtimeMs:1},segments:[]}};
+ withShort.shorts={[shortId]:{id:shortId,name:'Shorts',timelineId,transcriptId,edits:{},updatedAt:new Date().toISOString()}};
+ const derived=deriveShort(withShort,timelineId,edit());
+ assert.equal(derived.project.shorts,undefined);
+ assert.equal(derived.project.transcripts,undefined);
+});
 test('reframe geometry matches the derived output aspect',async()=>{
  const source={width:1920,height:1080};
  for(const aspect of ['9:16','1:1','4:5'] as const){
