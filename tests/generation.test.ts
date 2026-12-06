@@ -84,6 +84,32 @@ test('a failed write removes its temporary file and publishes nothing',async()=>
  assert.equal((await readdir(directory)).length,before);
 });
 
+test('an empty output is rejected and nothing is published',async()=>{
+ const before=(await readdir(directory)).sort();
+ await assert.rejects(publishOutput(directory,'empty',async temporary=>{await writeFile(temporary,'');}),/empty file/);
+ assert.deepEqual((await readdir(directory)).sort(),before);
+});
+test('a validation failure inside the write callback publishes nothing and leaves no temporary',async()=>{
+ const before=(await readdir(directory)).sort();
+ await assert.rejects(publishOutput(directory,'invalid',async temporary=>{
+  await writeFile(temporary,'audio');
+  throw Error('Generated audio has no usable duration');
+ }),/no usable duration/);
+ assert.deepEqual((await readdir(directory)).sort(),before);
+});
+test('a cancelled job publishes no file and records no output',async()=>{
+ const queue=new GenerationQueue(engine('hang'),()=>directory);
+ const before=(await readdir(directory)).sort();
+ const job=queue.enqueue(request());
+ await new Promise(resolve=>setTimeout(resolve,30));
+ queue.cancel(job.id);
+ await new Promise(resolve=>setTimeout(resolve,60));
+ const done=queue.status().jobs[0];
+ assert.equal(done.status,'cancelled');
+ assert.equal(done.output,null);
+ assert.equal(done.provenance,null);
+ assert.deepEqual((await readdir(directory)).sort(),before);
+});
 test('generated provenance is only accepted on a hashed WAV audio asset',async()=>{
  const base=MediaAssetSchema.parse({id:crypto.randomUUID(),kind:'audio',label:'Narration',locator:{kind:'external',path:join(directory,'narration.wav')},
   identity:{size:1024,mtimeMs:1},format:'wav',duration:{numerator:'3',denominator:2},availability:{status:'online',detail:'ok'},derived:{},

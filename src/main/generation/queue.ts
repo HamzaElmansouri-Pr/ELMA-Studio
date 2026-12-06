@@ -82,6 +82,7 @@ export async function publishOutput(directory: string, stem: string, write: (tem
   const safe = stem.replace(/[^\w.-]+/g, '-').slice(0, 60) || 'generated';
   const target = join(directory, `${safe}-${randomUUID().slice(0, 8)}.wav`);
   const temporary = join(directory, `.${basename(target)}.part`);
+  let published = false;
   try {
     const reservation = await open(temporary, 'wx', 0o600); await reservation.close();
     await write(temporary);
@@ -90,8 +91,13 @@ export async function publishOutput(directory: string, stem: string, write: (tem
     try { await lstat(target); throw new ProjectError('DESTINATION_EXISTS', 'Destination already exists. It was not overwritten.'); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     await link(temporary, target);
+    published = true;
     const handle = await open(dirname(target), 'r'); try { await handle.sync(); } finally { await handle.close(); }
     return target;
+  } catch (error) {
+    // A failure after the link must not leave a half-published file behind.
+    if (published) await unlink(target).catch(() => undefined);
+    throw error;
   } finally {
     await unlink(temporary).catch(() => undefined);
   }

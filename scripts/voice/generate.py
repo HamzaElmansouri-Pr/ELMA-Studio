@@ -12,6 +12,11 @@ import wave
 
 import numpy as np
 
+# Bounded output policy: a narration paragraph is never longer than this, so a runaway
+# generation cannot fill the disk or exhaust memory.
+MAX_SECONDS = 600
+MAX_BYTES = 64 * 1024 * 1024
+
 
 def emit(payload):
     sys.stdout.write(json.dumps(payload) + "\n")
@@ -61,8 +66,14 @@ def main():
     except Exception as error:  # noqa: BLE001
         fail("ENGINE_LOAD_FAILED", f"Could not load the model: {error}")
 
+    rate = int(getattr(model.tts_model, "sample_rate", 48000) or 48000)
+    limit_samples = MAX_SECONDS * rate
+
     emit({"event": "progress", "phase": "Synthesising", "progress": 10})
-    chunks = []
+    written = 0
+    peak = 0.0
+    # Chunks are written straight to the WAV as they arrive, so memory stays bounded by the
+    # largest single chunk rather than by the length of the paragraph.
     try:
         stream = model.generate_streaming(
             text=text,
@@ -74,35 +85,36 @@ def main():
             seed=int(seed) if isinstance(seed, int) else None,
             reference_wav_path=reference,
         )
-        for index, chunk in enumerate(stream):
-            chunks.append(np.asarray(chunk, dtype=np.float32).reshape(-1))
-            emit({"event": "progress", "phase": "Synthesising", "progress": min(92, 10 + index)})
+        with wave.open(output_path, "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(rate)
+            for index, chunk in enumerate(stream):
+                samples = np.asarray(chunk, dtype=np.float32).reshape(-1)
+                if samples.size:
+                    peak = max(peak, float(np.abs(samples).max()))
+                    if written + samples.size > limit_samples:
+                        fail("OUTPUT_TOO_LONG", f"Generation exceeded the {MAX_SECONDS} s output limit.")
+                    handle.writeframes((np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2").tobytes())
+                    written += int(samples.size)
+                emit({"event": "progress", "phase": "Synthesising", "progress": min(92, 10 + index)})
+    except SystemExit:
+        raise
     except Exception as error:  # noqa: BLE001
         fail("GENERATION_FAILED", f"Generation failed: {error}")
 
-    if not chunks:
+    if written == 0:
         fail("EMPTY_OUTPUT", "The engine returned no audio.")
-
-    audio = np.concatenate(chunks)
-    rate = int(getattr(model.tts_model, "sample_rate", 48000) or 48000)
-    peak = float(np.abs(audio).max()) if audio.size else 0.0
     if peak <= 1e-6:
         fail("SILENT_OUTPUT", "The engine returned silent audio.")
 
     emit({"event": "progress", "phase": "Writing audio", "progress": 95})
-    pcm = (np.clip(audio, -1.0, 1.0) * 32767.0).astype("<i2")
-    with wave.open(output_path, "wb") as handle:
-        handle.setnchannels(1)
-        handle.setsampwidth(2)
-        handle.setframerate(rate)
-        handle.writeframes(pcm.tobytes())
-
     emit({
         "event": "done",
         "sampleRate": rate,
         "channels": 1,
-        "samples": int(audio.size),
-        "seconds": round(audio.size / rate, 4),
+        "samples": written,
+        "seconds": round(written / rate, 4),
         "peak": round(peak, 4),
     })
 
