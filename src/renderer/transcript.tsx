@@ -8,6 +8,7 @@ import { seconds } from '../shared/time.ts';
 interface Props {
   session: ProjectSession | null; busy: boolean; playhead: number;
   onSeek: (frame: number) => void; onEdit: (operation: Operation) => Promise<boolean>;
+  onRefresh: () => Promise<void>;
   onClose: () => void; onMessage: (message: string) => void; onError: (message: string | null) => void;
 }
 
@@ -17,7 +18,7 @@ const clock = (value: { numerator: string; denominator: number }) => {
   return `${pad(Math.floor(total / 60))}:${pad(Math.floor(total % 60))}.${String(Math.floor((total % 1) * 10))}`;
 };
 
-export function TranscriptPanel({ session, busy, playhead, onSeek, onEdit, onClose, onMessage, onError }: Props) {
+export function TranscriptPanel({ session, busy, playhead, onSeek, onEdit, onRefresh, onClose, onMessage, onError }: Props) {
   const [status, setStatus] = useState<TranscriptionStatus | null>(null);
   const [job, setJob] = useState<TranscriptionJob | null>(null);
   const [assetId, setAssetId] = useState('');
@@ -68,7 +69,7 @@ export function TranscriptPanel({ session, busy, playhead, onSeek, onEdit, onClo
     try {
       const result = await window.elma.importTranscript({ sessionId: session.sessionId, expectedRevision: session.project.revision, assetId, language });
       if (!result.ok) throw Error(result.error.message);
-      if (result.value) { setJob(result.value); onMessage(`Imported ${result.value.transcript?.segments.length ?? 0} segments`); }
+      if (result.value) { setJob(result.value); await onRefresh(); onMessage(`Imported ${result.value.transcript?.segments.length ?? 0} segments`); }
     } catch (error) { onError(error instanceof Error ? error.message : String(error)); }
     finally { setWorking(false); }
   }

@@ -137,6 +137,10 @@ export function Workspace() {
     } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
     finally { setBusy(false); }
   }
+  async function refresh() {
+    const result = await window.elma.current();
+    if (result.ok) receive(result.value);
+  }
   async function edit(operation: Operation) {
     if (!session || busy) return false;
     setBusy(true); setError(null);
@@ -226,7 +230,7 @@ export function Workspace() {
         <div className="environment"><div className="section-label">LOCAL ENVIRONMENT</div><div className="probe-status"><span className={`tiny-dot ${probe?.available ? 'good' : ''}`}/><strong>{probing ? 'Checking FFprobe…' : probe?.available ? 'FFprobe available' : 'FFprobe unavailable'}</strong></div><p>{probe?.version ?? probe?.detail ?? 'Detecting your local media tools.'}</p><button onClick={() => void detect()} disabled={probing}>Check again</button></div>
         </div>
       </aside>
-      {transcriptOpen && <><Separator label="Resize transcript" direction="vertical" value={0} min={-80} max={40} onChange={() => undefined}/><TranscriptPanel session={session} busy={busy} playhead={playhead} onSeek={setPlayhead} onEdit={edit} onClose={() => setTranscriptOpen(false)} onMessage={setMessage} onError={setError}/></>}
+      {transcriptOpen && <><Separator label="Resize transcript" direction="vertical" value={0} min={-80} max={40} onChange={() => undefined}/><TranscriptPanel session={session} busy={busy} playhead={playhead} onSeek={setPlayhead} onEdit={edit} onRefresh={refresh} onClose={() => setTranscriptOpen(false)} onMessage={setMessage} onError={setError}/></>}
       {shortsOpen && <><Separator label="Resize shorts" direction="vertical" value={0} min={-80} max={40} onChange={() => undefined}/><ShortsWorkspace session={session} busy={busy} onEdit={edit} onClose={() => setShortsOpen(false)} onMessage={setMessage} onError={setError}/></>}
       <div className="timeline-divider"><Separator label="Resize timeline" direction="horizontal" value={effectiveUpper} min={300} max={maxUpper} onChange={setUpper}/></div>
       <section className="panel timeline" aria-label="Timeline workspace">
