@@ -28,7 +28,7 @@ function engine(behaviour:'ok'|'fail'|'hang'):GenerationEngine{
 }
 
 test('a queued job reports progress and a validated terminal state',async()=>{
- const queue=new GenerationQueue(engine('ok'),()=>directory);
+ const queue=new GenerationQueue({voxcpm2:engine('ok')},()=>directory);
  const job=queue.enqueue(request());
  assert.equal(job.status,'queued');
  await new Promise(resolve=>setTimeout(resolve,50));
@@ -42,14 +42,14 @@ test('a queued job reports progress and a validated terminal state',async()=>{
 });
 
 test('only one heavy job runs at a time',async()=>{
- const queue=new GenerationQueue(engine('ok'),()=>directory);
+ const queue=new GenerationQueue({voxcpm2:engine('ok')},()=>directory);
  queue.enqueue(request());
  assert.throws(()=>queue.enqueue(request()),/already running/);
  await queue.dispose();
 });
 
 test('a failing engine records a clear error instead of throwing',async()=>{
- const queue=new GenerationQueue(engine('fail'),()=>directory);
+ const queue=new GenerationQueue({voxcpm2:engine('fail')},()=>directory);
  queue.enqueue(request());
  await new Promise(resolve=>setTimeout(resolve,50));
  const job=queue.status().jobs[0];
@@ -58,7 +58,7 @@ test('a failing engine records a clear error instead of throwing',async()=>{
 });
 
 test('cancellation aborts the running job and marks it cancelled',async()=>{
- const queue=new GenerationQueue(engine('hang'),()=>directory);
+ const queue=new GenerationQueue({voxcpm2:engine('hang')},()=>directory);
  const job=queue.enqueue(request());
  await new Promise(resolve=>setTimeout(resolve,30));
  assert.equal(queue.cancel(job.id),true);
@@ -98,7 +98,7 @@ test('a validation failure inside the write callback publishes nothing and leave
  assert.deepEqual((await readdir(directory)).sort(),before);
 });
 test('a cancelled job publishes no file and records no output',async()=>{
- const queue=new GenerationQueue(engine('hang'),()=>directory);
+ const queue=new GenerationQueue({voxcpm2:engine('hang')},()=>directory);
  const before=(await readdir(directory)).sort();
  const job=queue.enqueue(request());
  await new Promise(resolve=>setTimeout(resolve,30));

@@ -16,12 +16,14 @@ import { TranscriptionService, detectTranscription } from './transcribe.ts';
 import { ShortsExportService } from './shorts-export.ts';
 import { GenerationQueue } from './generation/queue.ts';
 import { VoxcpmEngine, detectVoxcpm } from './generation/voxcpm.ts';
+import { MapcastEngine, detectMapcast } from './generation/mapcast.ts';
 import { toSrt, toVtt } from '../shared/transcript.ts';
 import { writeFile, readFile } from 'node:fs/promises';
 import { parseSrt } from '../shared/text.ts';
 import { sourceIdentity } from './media.ts';
 import { channels } from '../shared/ipc.ts';
 import { EngineStatusSchema } from '../shared/generation.ts';
+import type { EngineStatus } from '../shared/generation.ts';
 import { ProjectError } from '../shared/project.ts';
 import type { Result } from '../shared/ipc.ts';
 
@@ -31,7 +33,7 @@ const exports = new ExportService(() => projects.current());
 const transcriptions = new TranscriptionService();
 const shortsExports = new ShortsExportService(() => projects.current());
 const generationOutput = () => join(app.getPath('userData'), 'generated');
-const generations = new GenerationQueue(new VoxcpmEngine(generationOutput), generationOutput);
+const generations = new GenerationQueue({ voxcpm2: new VoxcpmEngine(generationOutput), mapcast: new MapcastEngine(generationOutput) }, generationOutput);
 let previews: PreviewService | undefined;
 let window: BrowserWindow;
 let closing = false;
@@ -172,22 +174,18 @@ async function createWindow() {
   register(channels.startShortsExport, value => shortsExports.start(value));
   register(channels.generationEngines, async () => {
     const found = await detectVoxcpm();
-    return [EngineStatusSchema.parse({
+    const maps = await detectMapcast();
+    return [{
       id: 'voxcpm2', label: 'VoxCPM2 voice', version: found.version,
       status: found.python && found.model ? 'available' : 'unavailable', detail: found.detail,
       capabilities: ['narration', 'paragraph-generation', 'reference-audio'],
       resources: { device: 'cpu', modelBytes: found.model ? 4957000000 : null, memoryBytes: null },
-    })];
-  }, false);
-  register(channels.startGeneration, value => generations.enqueue(value));
-  register(channels.generationStatus, () => generations.status(), false);
-  register(channels.cancelGeneration, value => generations.cancel((value as { jobId?: string } | undefined)?.jobId), false);
-  register(channels.importGeneration, async value => {
-    const request = RevisionSchema.extend({ jobId: z.uuid() }).parse(value);
-    const job = generations.status().jobs.find(entry => entry.id === request.jobId);
-    if (!job?.output || !job.provenance) throw new ProjectError('MISSING_OUTPUT', 'That generation has no published output.');
-    return projects.importMedia({ sessionId: request.sessionId, expectedRevision: request.expectedRevision },
-      async () => [job.output!.path], undefined, job.provenance);
+    }, {
+      id: 'mapcast', label: 'Mapcast geographic scenes', version: maps.version,
+      status: maps.available ? 'available' : 'unavailable', detail: maps.detail,
+      capabilities: ['map-video', 'map-still', 'data-map', 'camera-moves'],
+      resources: { device: 'cpu', modelBytes: null, memoryBytes: null },
+    }] satisfies EngineStatus[];
   });
   register(channels.importTranscript, async value => {
     const request = RevisionSchema.extend({ assetId: z.uuid(), language: z.enum(['en', 'fr', 'ar', 'ary']) }).parse(value);

@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { MapSceneSchema, mapPresetIds } from './geographic.ts';
 
 const natural = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
-export const engineIds = ['voxcpm2'] as const;
+export const engineIds = ['voxcpm2', 'mapcast'] as const;
 export type EngineId = typeof engineIds[number];
 
 // A local engine is described by what it can do and what it needs, never by how it is invoked.
@@ -40,11 +41,25 @@ export const VoiceParametersSchema = z.strictObject({
 });
 export type VoiceParameters = z.infer<typeof VoiceParametersSchema>;
 
-export const GenerationRequestSchema = z.strictObject({
-  engineId: z.enum(engineIds),
-  text: z.string().trim().min(1).max(4000),
-  parameters: VoiceParametersSchema,
+export const MapParametersSchema = z.strictObject({
+  preset: z.enum(mapPresetIds),
+  scene: MapSceneSchema,
+  previewAt: z.number().finite().min(0).max(120).nullable(),
 });
+export type MapParameters = z.infer<typeof MapParametersSchema>;
+
+export const GenerationRequestSchema = z.discriminatedUnion('engineId', [
+  z.strictObject({
+    engineId: z.literal('voxcpm2'),
+    text: z.string().trim().min(1).max(4000),
+    parameters: VoiceParametersSchema,
+  }),
+  z.strictObject({
+    engineId: z.literal('mapcast'),
+    text: z.string().trim().min(1).max(200),
+    parameters: MapParametersSchema,
+  }),
+]);
 export type GenerationRequest = z.infer<typeof GenerationRequestSchema>;
 
 export const GenerationProvenanceSchema = z.strictObject({
@@ -57,15 +72,24 @@ export const GenerationProvenanceSchema = z.strictObject({
   inputs: z.array(z.strictObject({ path: z.string().startsWith('/').max(4096), size: natural, mtimeMs: z.number().finite().nonnegative() })).max(4),
   outputSha256: z.string().regex(/^[a-f0-9]{64}$/),
   recipe: z.string().max(4000),
+  attribution: z.string().max(600).optional(),
+  requiresNetwork: z.boolean().optional(),
 });
 export type GenerationProvenance = z.infer<typeof GenerationProvenanceSchema>;
 
+// Audio, video and still outputs share one record. Audio fields stay optional so a map render
+// does not have to invent a sample rate, and the voice path is unchanged.
 export const GenerationOutputSchema = z.strictObject({
   path: z.string().startsWith('/').max(4096),
   bytes: natural,
+  kind: z.enum(['audio', 'video', 'image']).optional(),
   durationSeconds: z.number().finite().nonnegative(),
-  sampleRate: natural,
-  channels: natural,
+  sampleRate: natural.nullable().optional(),
+  channels: natural.nullable().optional(),
+  width: natural.optional(),
+  height: natural.optional(),
+  fps: z.string().max(20).optional(),
+  frames: natural.optional(),
 });
 export type GenerationOutput = z.infer<typeof GenerationOutputSchema>;
 
