@@ -704,3 +704,11 @@ fieldset {
 .remotion-import > label { display: grid; gap: 6px; margin-top: 12px; color: #aab3c1; font-size: 12px; }
 .remotion-import input, .remotion-import textarea { width: 100%; min-width: 0; }
 .remotion-import textarea { min-height: 64px; resize: vertical; }
+
+.keyframe-point { position:absolute; bottom:1px; transform:translateX(-50%); padding:0; border:0; background:transparent; color:#f3ce7c; font-size:10px; z-index:3; }
+
+.clip-properties textarea, .clip-properties select {width:100%;background:#171b22;color:#e5eaf2;border:1px solid #343b48;padding:6px;border-radius:4px;}
+.clip-properties textarea {min-height:80px;resize:vertical;}
+.clip-properties input[type="checkbox"] {width:auto;}
+
+.timeline-clip.clip-disabled {opacity:.45;background-image:repeating-linear-gradient(135deg,transparent,transparent 7px,#0003 7px,#0003 9px);}

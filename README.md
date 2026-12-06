@@ -2,7 +2,7 @@
 
 A Linux-first, local-first video editor for technical documentaries.
 
-**ELMA-005B:** persistent multi-track editing with real FFmpeg video compositing, audio mixing, static transforms/opacity, gain/fades, exact preview and full-timeline MP4 export from one shared render plan.
+**1.0.0-rc.1 review candidate:** multi-track editing, transitions, keyframes, titles/SRT, audio finishing and local H.264/AAC export. Consolidated GUI, export and packaged-AppImage acceptance passed on this branch. See the [user guide](docs/USER_GUIDE.md), [Linux release instructions](docs/LINUX_RELEASE.md), [release evidence/known limitations](docs/V1_RELEASE.md) and [consolidated test report](docs/TEST_REPORT.md).
 
 ## Linux Mint installation
 
@@ -10,7 +10,7 @@ Tested on Linux Mint 22.3 with Node 22.23.5, Electron 45.6.0 and FFprobe 6.1.1. 
 
 ```bash
 sudo apt update
-sudo apt install -y git ffmpeg util-linux
+sudo apt install -y git ffmpeg util-linux coreutils fonts-dejavu-core
 git clone https://github.com/HamzaElmansouri-Pr/ELMA-Studio.git
 cd ELMA-Studio
 nvm install
@@ -67,7 +67,7 @@ Move, trim, split and delete include the full linked A/V group. Unlink is explic
 
 The React-independent command planner consumes typed, validated envelopes and returns a validated cloned snapshot. Electron checks session/project/revision and commits the complete action atomically in memory. Seconds persist as normalized integer-string rationals; BigInt arithmetic preserves 30000/1001 boundaries. UI pixels and seconds labels are presentation only. Audio-only commands may use project-frame or sample boundaries; linked A/V uses the video frame grid.
 
-Undo/redo restores timeline snapshots while preserving current media assets and project metadata. Revisions always increase, including history actions; redo retains original IDs. History is session-local, limited to 100 actions and a 32 MiB serialized-snapshot budget (not an exact process-RAM claim), and is reset on New/Open or format changes. New edits/imports clear redo. Use Save to persist the timeline through the existing atomic save/backup service. Unsaved edits remain dirty after save failure; no auto-save is added. The playhead, selection, zoom and undo history are not project content. Moving the playhead requests a debounced exact frame; Play requests a completed cached playback segment.
+Undo/redo restores timeline snapshots while preserving current media assets and project metadata. Revisions always increase, including history actions; redo retains original IDs. History is session-local, limited to 100 actions and a 32 MiB serialized-snapshot budget (not an exact process-RAM claim), and is reset on New/Open or format changes. New edits/imports clear redo. Use Save to persist the timeline through the existing atomic save/backup service. Unsaved edits remain dirty after save failure; no auto-save is added. The playhead, selection, zoom and undo history are not project content. Moving the playhead requests a debounced exact frame; Play prepares a bounded buffer of completed playback segments.
 
 ## Multi-track editing
 
@@ -85,9 +85,9 @@ Enabled audio clips render once on their explicit tracks, with per-clip dB gain 
 
 ## Timeline preview
 
-Seek with the timeline ruler to request an exact paused frame. Click **Play** to render/load up to five seconds, then play the completed video and audio together in Chromium. **Pause** returns to an exact frame at the current playhead. Seeking or editing during playback stops the current segment. Loading indicators distinguish generation from playback; the time display shows timeline position and duration.
+Seek with the timeline ruler to request an exact paused frame. Click **Play** to prepare up to three five-second segments, then play video and audio together through one continuous Chromium media clock. **Pause** returns to an exact frame at the current playhead. Seeking or editing during playback cancels and releases the current buffer. Loading indicators distinguish generation from playback; the time display shows timeline position and duration.
 
-Playback continues through the next segment after it is rendered/loaded, with an explicit pause at every boundary. This is not seamless or instant playback, even from cache. At 30000/1001 fps a five-second window rounds to 150 whole frames (5.005 seconds); the final segment is shortened. Paused frames come from FFmpeg, not Chromium's approximate media seek. Playback uses the original source timestamps, source in-points and explicit audio clips, so linked sound is not mixed twice. Video gaps are black and audio gaps are silent; disabled tracks produce no media while timeline extent stays stable.
+Playback prepares adjacent segments serially ahead of the media clock and appends them to one bounded buffer. Startup can take several seconds for uncached content; if rendering cannot keep up, an explicit buffering indicator reports the underrun. See the [continuous playback report](docs/SEAMLESS_PLAYBACK.md) for measured continuity, resource bounds and limitations. At 30000/1001 fps a five-second window rounds to 150 whole frames (5.005 seconds); the final segment is shortened. Paused frames come from FFmpeg, not Chromium's approximate media seek. Playback uses the original source timestamps, source in-points and explicit audio clips, so linked sound is not mixed twice. Video gaps are black and audio gaps are silent; disabled tracks produce no media while timeline extent stays stable.
 
 Preview fits the project aspect into a 1280×720 SDR bounding box with even dimensions and letterboxing, preserves source rotation/SAR, converts to limited-range BT.709 matrix output, and rejects HDR. Untagged SDR retains the basic FFmpeg conversion assumptions; this is not a calibrated color-management workflow. Export uses the same composition logic at project resolution.
 
@@ -109,7 +109,7 @@ No FFmpeg binaries are bundled. Even project dimensions are required for yuv420p
 
 Create a project with a name, dimensions and rational frame rate, then choose a local `.elma.json` file when saving. Open preserves project ID, name, revision and settings. Apply settings updates the in-memory revision; Save also applies any pending settings. Unsaved changes trigger a discard confirmation on New, Open and window close. Cancelling Save keeps the project dirty.
 
-Schema 1 supports MediaAsset records and one timeline with up to 16 video and 16 audio tracks. Existing empty and single-track projects remain compatible without adding default fields or changing their IDs. Legacy empty projects allocate one video/audio pair on the first clip action; explicit track creation can also start from an empty project. Scenes, animations, transitions and keyframes remain unsupported. Invalid references, overlaps, source ranges, unknown fields and newer schemas are rejected without rewriting the file. Settings initially use 48 kHz stereo and SDR BT.709. Documents are limited to 4 MiB for this shell.
+Schema 1 supports MediaAsset records and one timeline with up to 16 video and 16 audio tracks. Existing empty and single-track projects remain compatible without adding default fields or changing their IDs. Legacy empty projects allocate one video/audio pair on the first clip action; explicit track creation can also start from an empty project. Optional clip transitions, keyframes and text sources extend schema 1 additively; older builds reject those fields instead of dropping them. Invalid references, overlaps, source ranges, unknown fields and newer schemas are rejected without rewriting the file. Settings initially use 48 kHz stereo and SDR BT.709. Documents are limited to 4 MiB for this shell.
 
 The main process validates all mutations and owns the revision and write queue. Saves use a flushed sibling temporary file and atomic rename, plus directory fsync. Before replacing an existing valid project, its exact previous bytes are saved as `<project-file>.bak`. Failed pre-commit writes preserve the previous file and leave changes dirty. A crash may leave an unused hidden temporary file; Open uses only the chosen project file. A backup can be opened explicitly for recovery. Stale session/revision requests and detected external changes are rejected. Cross-process writes from unrelated tools are not a supported collaboration mechanism; a final external-write race cannot be made an atomic compare-and-swap with ordinary filesystem rename. Unsaved changes do not survive process termination.
 
@@ -119,6 +119,7 @@ The main process validates all mutations and owns the revision and write queue. 
 - [Foundation audit and licensing](docs/EDITOR_FOUNDATION_AUDIT.md)
 - [Implementation roadmap](docs/ROADMAP.md)
 - [Architecture decisions](docs/DECISIONS.md)
+- [Consolidated v1.0 test report](docs/TEST_REPORT.md)
 - [Preview benchmark](docs/PREVIEW_BENCHMARK.md)
 - [MP4 export evidence](docs/EXPORT_INTEGRATION.md)
 - [Multi-track editing evidence](docs/MULTITRACK_EDITING.md)

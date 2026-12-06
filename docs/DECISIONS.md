@@ -104,3 +104,30 @@ the existing explicit confirmation; a stale render timestamp is removed.
 No Remotion source code, runtime, npm installation or second renderer is involved.
 [Scene asset verification](REMOTION_SCENE_ASSETS.md) records the real local render
 fixture, its test derivatives, decoded correctness and Electron evidence.
+
+## Seamless playback transport experiment — ADR-003 refinement
+
+The feature branch keeps ADR-003's single Chromium composite A/V clock and shared
+FFmpeg composition. It investigates bounded MSE append rather than independent
+HTML layers or a second compositor. The existing AAC file-preview and export
+paths remain unchanged. An isolated AAC-fragment experiment accumulated 400
+samples of displacement per 5.005-second append; it was rejected. Lossless FLAC
+in fragmented MP4 avoided encoder priming. Chromium corrupted short final FLAC
+blocks, so complete blocks plus an exact MSE append window were experimentally
+verified before implementation. Extra samples are silent transport padding only,
+not timeline edits. This is a local Electron compatibility experiment, not a
+cross-browser or seamless-performance claim; final evidence belongs in the
+focused playback milestone report. Existing graph/admission/cache/worker limits
+remain in force; there is one serial preview worker and bounded lookahead.
+
+## v1 candidate editing extensions (release branch only)
+
+The release candidate adds optional clip-local transitions, keyframe curves and
+text sources through the existing validated command boundary and shared FFmpeg
+compiler. This is an explicit review candidate extending schema 1 additively:
+old projects retain their representation; older application builds reject new
+fields instead of dropping them. Video dissolves require overlapping clips on
+separate tracks and a covering lower peer. Same-track overlap, audio linking,
+input/pixel/graph/worker limits and revision/atomic-save semantics remain in force.
+No second compositor or implicit audio is introduced. Final acceptance belongs
+in the v1 release report; existing playback risks are not relabeled as passed.

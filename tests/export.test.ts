@@ -58,7 +58,9 @@ test('trim/split/reorder uses same graph semantics and save/reopen exports same 
   await f.edit({type:'moveClips',clipId:clip.id,start:at(120)});await f.edit({type:'moveClips',clipId:right.id,start:zero});s=await f.edit({type:'moveClips',clipId:clip.id,start:at(60)});
   const first=await f.render();color(await rgb(first.path,0),'blue');color(await rgb(first.path,59),'blue');color(await rgb(first.path,60),'green');color(await rgb(first.path,119),'green');
   const saved=join(directory,randomUUID()+'.json');await f.projects.save(revision(s),async()=>saved);s=await f.projects.open(saved);const second=await f.render();assert.deepEqual(await readFile(second.path),await readFile(first.path));
-  assert.equal(compileExport(s.project).graph,compilePreview(s.project,'segment',0).graph.replaceAll('1280x720','320x180').replaceAll('1280:720','320:180')); // only target dimensions differ for this <5s timeline
+  const exported=compileExport(s.project),preview=compilePreview(s.project,'segment',0),scale=preview.width/exported.width;
+  // Target dimensions and the project-pixel-to-output-pixel offset factor are the only differences for this <5s timeline.
+  assert.equal(exported.graph,preview.graph.replaceAll(`${preview.width}x${preview.height}`,`${exported.width}x${exported.height}`).replaceAll(`${preview.width}:${preview.height}`,`${exported.width}:${exported.height}`).replaceAll(`)*${scale}`,`)*1`));
 });
 test('images, black/silent gaps, linked audio exactly once and disabled tracks',async t=>{
   const f=await setup();t.after(()=>f.service.dispose());await f.edit({type:'addClip',assetId:f.video.id,trackKind:'video',start:at(30),duration:at(60)});await f.edit({type:'addClip',assetId:f.still.id,trackKind:'video',start:at(100),duration:at(20)});

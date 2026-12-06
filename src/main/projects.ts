@@ -1,3 +1,5 @@
+import {open} from 'node:fs/promises';
+import {parseSrt} from '../shared/text.ts';
 import { remotionAsset } from './remotion.ts';
 import { RemotionMetadataSchema } from '../shared/media.ts';
 import type { RemotionMetadata } from '../shared/media.ts';
@@ -62,6 +64,12 @@ export class ProjectService {
         this.state.dirty = true;
       }
       return this.current()!;
+    });
+  }
+  importSubtitles(value:unknown,chooseFile:()=>Promise<string|null>){
+    return this.queue(async()=>{const state=this.checked(value),file=await chooseFile();this.checked(value);if(!file)return this.current()!;
+      const handle=await open(file,'r');let content:string;try{if(!(await handle.stat()).isFile())throw Error('Choose a regular SRT file.');const buffer=Buffer.alloc(1048577);let bytesRead=0;while(bytesRead<buffer.length){const part=await handle.read(buffer,bytesRead,buffer.length-bytesRead,bytesRead);if(!part.bytesRead)break;bytesRead+=part.bytesRead;}if(bytesRead>1048576)throw Error('SRT exceeds 1 MiB.');content=new TextDecoder('utf-8',{fatal:true}).decode(buffer.subarray(0,bytesRead));}finally{await handle.close();}
+      this.checked(value);return this.applyCommand({id:randomUUID(),projectId:state.project.id,expectedRevision:state.project.revision,origin:'ui',intent:'Import SRT subtitles',operation:{type:'addTextClips',cues:parseSrt(content,state.project.settings.fps)}});
     });
   }
   importRemotionRender(value: unknown, chooseFiles: () => Promise<string[]>) {

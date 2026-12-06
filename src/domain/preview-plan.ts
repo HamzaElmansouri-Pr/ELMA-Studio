@@ -1,3 +1,5 @@
+import {textFonts} from '../shared/text.ts';
+import {curveExpression} from '../shared/animation.ts';
 import { renderUnsupportedReason } from './render-support.ts';
 import { parseProject, ProjectError } from '../shared/project.ts';
 import type { Project } from '../shared/project.ts';
@@ -5,7 +7,7 @@ import type { Clip } from '../shared/timeline.ts';
 import type { Time } from '../shared/time.ts';
 import { add, subtract, compare, frameTime, framesFloor, seconds, zero } from '../shared/time.ts';
 import { timelineFrames } from '../shared/preview.ts';
-export const previewPlanVersion = 'elma-render-4';
+export const previewPlanVersion = 'elma-render-7';
 export const decimal = (t: Time) => seconds(t).toFixed(12);
 const BufferByteLength = (value: string) => new TextEncoder().encode(value).byteLength;
 const expression = (t: Time) => `(${t.numerator}/${t.denominator})`;
@@ -33,12 +35,14 @@ function compileTimeline(input: Project, kind: 'still' | 'segment' | 'export', f
   const clips = Object.values(timeline.clips).filter(c => c.enabled && timeline.tracks[c.trackId].enabled && compare(c.start, end) < 0 && compare(add(c.start, c.duration), start) > 0)
     .sort((a, b) => timeline.trackIds.indexOf(a.trackId) - timeline.trackIds.indexOf(b.trackId) || compare(a.start, b.start) || a.id.localeCompare(b.id));
   const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-copyts', '-max_alloc', '268435456', '-filter_complex_threads', '1'];
+  const textResources:{token:string;text:string}[]=[];
   const filters: string[] = [], assetIds = new Set<string>(); let inputIndex = 0;
   const intersect = (clip: Clip) => ({ left: compare(clip.start, start) > 0 ? clip.start : start, right: compare(add(clip.start, clip.duration), end) < 0 ? add(clip.start, clip.duration) : end });
   const source = (clip: Clip, target: Time) => {
+    if(clip.source.kind!=='media')throw new ProjectError('INVALID_SOURCE','Expected media source.');
     const asset = project.mediaAssets[clip.source.assetId];
     if (asset.availability.status !== 'online') throw new ProjectError('UNAVAILABLE_MEDIA', `${asset.label}: ${asset.availability.detail}`);
-    const stream = asset.streams.find(s => s.index === clip.source.streamIndex)!;
+    const stream = asset.streams.find(s => s.index === (clip.source.kind==='media'?clip.source.streamIndex:-1))!;
     if (['smpte2084', 'arib-std-b67'].includes(stream.colorTransfer ?? '')) throw new ProjectError('UNSUPPORTED_MEDIA', 'HDR preview is not supported.');
     assetIds.add(asset.id);
     if (asset.kind === 'image') args.push('-f', 'image2', '-pattern_type', 'none', '-framerate', rate);
@@ -51,7 +55,13 @@ function compileTimeline(input: Project, kind: 'still' | 'segment' | 'export', f
   filters.push(`color=c=black:s=${width}x${height}:r=${rate},trim=end_frame=${count},settb=expr=1/${fps.numerator},setpts=N*${fps.denominator},format=yuv420p[base0]`);
   let layer = 0;
   for (const clip of clips.filter(c => timeline.tracks[c.trackId].kind === 'video')) {
-    const { left, right } = intersect(clip), asset = project.mediaAssets[clip.source.assetId], stream = asset.streams.find(s => s.index === clip.source.streamIndex)!;
+    if(clip.source.kind==='text'){
+      const style=clip.source.text,token=`ELMA_TEXT_${clip.id.replaceAll('-','')}`,left=Math.max(frame,Number(framesFloor(clip.start,fps)))-frame,right=Math.min(frame+count,Number(framesFloor(add(clip.start,clip.duration),fps)))-frame;
+      textResources.push({token,text:style.content});const f=`(t*${fps.numerator}/${fps.denominator}+${frame-Number(framesFloor(clip.start,fps))})`,t=clip.transform??{x:0,y:0,scale:1,rotation:0};
+      const x=style.alignment==='left'?'0':style.alignment==='right'?'w-text_w':'(w-text_w)/2',y=style.anchor==='bottom'?'h-text_h-h*0.06':'(h-text_h)/2';
+      filters.push(`[base${layer}]drawtext=fontfile=${textFonts[style.font]}:textfile=${token}:expansion=none:fontsize=${style.fontSize*width/project.settings.width}:fontcolor=${style.color.replace('#','0x')}:x='${x}+(${curveExpression(clip.keyframes?.x,f,t.x)})*${width/project.settings.width}':y='${y}+(${curveExpression(clip.keyframes?.y,f,t.y)})*${height/project.settings.height}':alpha='${curveExpression(clip.keyframes?.opacity,f,clip.opacity??1)}':box=${style.background?1:0}:boxcolor=black@0.65:boxborderw=8:shadowcolor=black@0.8:shadowx=${style.shadow?2:0}:shadowy=${style.shadow?2:0}:enable='gte(n,${left})*lt(n,${right})'[base${layer+1}]`);layer++;continue;
+    }
+    const { left, right } = intersect(clip), asset = project.mediaAssets[clip.source.assetId], stream = asset.streams.find(s => s.index === (clip.source.kind==='media'?clip.source.streamIndex:-1))!;
     let leftFrame = Number(framesFloor(left, fps)); const rightFrame = Number(framesFloor(right, fps));
     if (asset.kind !== 'image') {
       const firstTime = add(clip.start, subtract(subtract(stream.startTime ?? asset.startTime ?? zero, asset.startTime ?? zero), clip.sourceIn));
@@ -75,17 +85,23 @@ function compileTimeline(input: Project, kind: 'still' | 'segment' | 'export', f
     const transform = clip.transform ?? { x: 0, y: 0, scale: 1, rotation: 0 };
     const scaledWidth = Math.max(2, Math.round(width * transform.scale / 2) * 2), scaledHeight = Math.max(2, Math.round(height * transform.scale / 2) * 2);
     const angle = transform.rotation * Math.PI / 180;
+    const offset=leftFrame-Number(framesFloor(clip.start,fps)),fullFrames=Number(framesFloor(clip.duration,fps));
+    const animated=Boolean(Object.values(clip.keyframes??{}).some(k=>k.length)),local=`(T*${fps.numerator}/${fps.denominator}+${offset})`,rateNumber=fps.numerator/fps.denominator;
+    const incoming=clip.videoIn?`clip((T*${fps.numerator}/${fps.denominator}+${offset})/${Number(framesFloor(clip.videoIn.duration,fps))||1},0,1)`:'1';
+    const outgoing=clip.videoOut?`clip((${fullFrames}-(T*${fps.numerator}/${fps.denominator}+${offset}))/${Number(framesFloor(clip.videoOut,fps))||1},0,1)`:'1';
+    const black=`(${clip.videoIn?.kind==='black'?incoming:'1'})*(${outgoing})`,alpha=`(${clip.videoIn?.kind==='dissolve'?incoming:'1'})*(${curveExpression(clip.keyframes?.opacity,local,1)})`;
+    const transition=clip.videoIn||clip.videoOut||clip.keyframes?.opacity?.length?`geq=r='r(X,Y)*${black}':g='g(X,Y)*${black}':b='b(X,Y)*${black}':a='alpha(X,Y)*${alpha}',`:'';
     filters.push(`[${index}:${clip.source.streamIndex}]settb=expr=1/${clock},setpts=PTS-(${ticks}),fps=fps=${rate}:start_time=0:round=up:eof_action=pass,` +
       `scale=w=trunc(iw*sar/2)*2:h=ih,setsar=1,format=rgba,scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2,` +
-      `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black@0,scale=${scaledWidth}:${scaledHeight},` +
-      (transform.rotation ? `rotate=${angle}:ow=ceil(rotw(${angle})/2)*2:oh=ceil(roth(${angle})/2)*2:c=none,` : '') +
-      `colorchannelmixer=aa=${clip.opacity ?? 1},scale=out_color_matrix=bt709:out_range=tv,format=yuva420p,` +
+      `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black@0,` + (asset.kind==='image'&&(clip.videoIn||clip.videoOut||animated)?`loop=loop=-1:size=1:start=0,settb=expr=1/${fps.numerator},setpts=N*${fps.denominator},`:'') + (clip.keyframes?.scale?.length?`scale=w='max(2,trunc(${width}*(${curveExpression(clip.keyframes.scale,`(t*${fps.numerator}/${fps.denominator}+${offset})`,transform.scale)})/2)*2)':h='max(2,trunc(${height}*(${curveExpression(clip.keyframes.scale,`(t*${fps.numerator}/${fps.denominator}+${offset})`,transform.scale)})/2)*2)':eval=frame,pad=${Math.max(2,Math.round(width*Math.max(transform.scale,...clip.keyframes.scale.map(k=>k.value))/2)*2)}:${Math.max(2,Math.round(height*Math.max(transform.scale,...clip.keyframes.scale.map(k=>k.value))/2)*2)}:(ow-iw)/2:(oh-ih)/2:color=black@0:eval=frame,`:`scale=${scaledWidth}:${scaledHeight},`) +
+      (clip.keyframes?.rotation?.length?`rotate=angle='(${curveExpression(clip.keyframes.rotation,`(t*${rateNumber}+${offset})`,transform.rotation)})*PI/180':ow='ceil(hypot(iw,ih)/2)*2':oh='ceil(hypot(iw,ih)/2)*2':c=none,`:transform.rotation ? `rotate=${angle}:ow=ceil(rotw(${angle})/2)*2:oh=ceil(roth(${angle})/2)*2:c=none,` : '') +
+      transition + `colorchannelmixer=aa=${clip.keyframes?.opacity?.length?1:clip.opacity ?? 1},scale=out_color_matrix=bt709:out_range=tv,format=yuva420p,` +
       // A still has no changing pixels. Repeat its final transformed frame rather
       // than decoding/scaling/rotating it again for every output frame. The finite
       // trim and exact clock below remain identical to moving-video timing.
-      (asset.kind === 'image' ? 'loop=loop=-1:size=1:start=0,' : '') +
+      (asset.kind === 'image'&&!clip.videoIn&&!clip.videoOut&&!animated ? 'loop=loop=-1:size=1:start=0,' : '') +
       `trim=end_frame=${rightFrame - leftFrame},settb=expr=1/${fps.numerator},setpts=(N+${leftFrame - frame})*${fps.denominator}[${label}]`);
-    filters.push(`[base${layer}][${label}]overlay=x=(W-w)/2+${transform.x * width / project.settings.width}:y=(H-h)/2+${transform.y * height / project.settings.height}:eval=init:format=yuv420:alpha=straight:eof_action=pass:repeatlast=0:enable='gte(t,${leftFrame - frame}*${fps.denominator}/${fps.numerator}-0.000000001)*lt(t,${rightFrame - frame}*${fps.denominator}/${fps.numerator}-0.000000001)'[base${layer + 1}]`);
+    filters.push(`[base${layer}][${label}]overlay=x='(W-w)/2+(${curveExpression(clip.keyframes?.x,`(t*${rateNumber}+${frame-Number(framesFloor(clip.start,fps))})`,transform.x)})*${width/project.settings.width}':y='(H-h)/2+(${curveExpression(clip.keyframes?.y,`(t*${rateNumber}+${frame-Number(framesFloor(clip.start,fps))})`,transform.y)})*${height/project.settings.height}':eval=${clip.keyframes?.x?.length||clip.keyframes?.y?.length?'frame':'init'}:format=yuv420:alpha=straight:eof_action=pass:repeatlast=0:enable='gte(t,${leftFrame - frame}*${fps.denominator}/${fps.numerator}-0.000000001)*lt(t,${rightFrame - frame}*${fps.denominator}/${fps.numerator}-0.000000001)'[base${layer + 1}]`);
     layer++;
   }
   filters.push(`[base${layer}]format=yuv420p,setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709[v]`);
@@ -98,6 +114,7 @@ function compileTimeline(input: Project, kind: 'still' | 'segment' | 'export', f
         filters.push(`anullsrc=r=48000:cl=stereo,atrim=end_sample=${length},aformat=sample_fmts=fltp,asetpts=N/SR/TB[${label}]`); audioLabels.push(`[${label}]`);
       };
       for (const clip of clips.filter(c => c.trackId === trackId)) {
+        if(clip.source.kind!=='media')throw new ProjectError('INVALID_SOURCE','Audio requires media.');
         const { left, right } = intersect(clip), offset = sample(left) - sample(start), length = sample(right) - sample(left);
         if (length <= 0) continue;
         const target = add(clip.sourceIn, subtract(left, clip.start)), { index, asset } = source(clip, target), origin = asset.startTime ?? zero;
@@ -107,7 +124,7 @@ function compileTimeline(input: Project, kind: 'still' | 'segment' | 'export', f
         const fadeOutStart = sample(subtract(add(clip.start, clip.duration), clip.fadeOut ?? zero)) - sample(clip.start), fadeOut = fullLength - fadeOutStart;
         // Clip-relative sample indices keep fades identical when a preview starts inside one.
         const envelope = `(${fadeIn > 0 ? `min(1,(n+${consumed})/${fadeIn})` : '1'})*(${fadeOut > 0 ? `min(1,max(0,(${fullLength}-(n+${consumed}))/${fadeOut}))` : '1'})`;
-        filters.push(`[${index}:${clip.source.streamIndex}]atrim=start=${decimal(add(origin, target))},asetpts=PTS-${expression(add(origin, target))}/TB,` +
+    filters.push(`[${index}:${clip.source.streamIndex}]atrim=start=${decimal(add(origin, target))},asetpts=PTS-${expression(add(origin, target))}/TB,` +
           `aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_len=${length},atrim=end_sample=${length},asetpts=N/SR/TB,` +
           `volume=${clip.gainDb ?? 0}dB,aeval=exprs='val(0)*${envelope}|val(1)*${envelope}'[${label}]`);
         audioLabels.push(`[${label}]`); audioCursor = offset + length;
@@ -124,5 +141,5 @@ function compileTimeline(input: Project, kind: 'still' | 'segment' | 'export', f
   if (kind === 'still') args.push('-frames:v', '1', '-threads', '1', '-c:v', 'png', '-f', 'image2');
   else args.push('-map', '[a]', '-frames:v', String(count), '-c:v', 'libx264', '-threads', '2', '-preset', kind === 'export' ? ({ draft: 'veryfast', balanced: 'medium', high: 'slow' }[quality]) : 'ultrafast', '-crf', kind === 'export' ? ({ draft: '23', balanced: '20', high: '18' }[quality]) : '20', '-pix_fmt', 'yuv420p',
     '-r', rate, '-video_track_timescale', String(fps.numerator), '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', '-t', decimal(duration), '-movflags', '+faststart', '-f', 'mp4');
-  return { args, graph: filters.join(';'), assetIds: [...assetIds].sort(), startFrame: frame, frameCount: count, totalFrames, width, height, duration, fps };
+  return { args, textResources, graph: filters.join(';'), assetIds: [...assetIds].sort(), startFrame: frame, frameCount: count, totalFrames, width, height, duration, fps };
 }

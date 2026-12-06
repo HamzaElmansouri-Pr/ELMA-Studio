@@ -1,13 +1,18 @@
+import {TextStyleSchema} from '../shared/text.ts';
+import {AnimatedPropertySchema,sliceAnimation} from '../shared/animation.ts';
 import { MediaAssetSchema } from '../shared/media.ts';
 import { validateRelink } from './relink.ts';
 import { z } from 'zod';
 import { parseProject, ProjectError } from '../shared/project.ts';
 import type { Project } from '../shared/project.ts';
 import { TimeSchema, add, subtract, compare, zero, frameTime, framesFloor } from '../shared/time.ts';
-import { TransformSchema, GainSchema } from '../shared/timeline.ts';
+import { TransformSchema, GainSchema, VideoInSchema } from '../shared/timeline.ts';
 import type { Clip, Timeline } from '../shared/timeline.ts';
 const uuid = z.uuid();
 export const OperationSchema = z.discriminatedUnion('type', [
+  z.strictObject({type:z.literal('addTextClips'),trackId:uuid.optional(),cues:z.array(z.strictObject({start:TimeSchema,duration:TimeSchema,text:TextStyleSchema})).min(1).max(512)}),
+  z.strictObject({type:z.literal('setClipEnabled'),clipId:uuid,enabled:z.boolean()}),
+  z.strictObject({type:z.literal('updateText'),clipId:uuid,text:TextStyleSchema}),
   z.strictObject({ type: z.literal('relinkAsset'), assetId: uuid, replacement: MediaAssetSchema }),
   z.strictObject({ type: z.literal('addMarker'), name: z.string().trim().min(1).max(160), position: TimeSchema, notes: z.string().max(1000).optional() }),
   z.strictObject({ type: z.literal('updateMarker'), markerId: uuid, name: z.string().trim().min(1).max(160), notes: z.string().max(1000) }),
@@ -17,6 +22,10 @@ export const OperationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('renameTrack'), trackId: uuid, name: z.string().trim().min(1).max(160) }),
   z.strictObject({ type: z.literal('removeTrack'), trackId: uuid }),
   z.strictObject({ type: z.literal('reorderTracks'), trackIds: z.array(uuid).max(32) }),
+  z.strictObject({type:z.literal('setKeyframe'),clipId:uuid,property:AnimatedPropertySchema,frame:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),value:z.number().finite(),interpolation:z.enum(['linear','constant'])}),
+  z.strictObject({type:z.literal('deleteKeyframe'),clipId:uuid,property:AnimatedPropertySchema,frame:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)}),
+  z.strictObject({type:z.literal('clearKeyframes'),clipId:uuid}),
+  z.strictObject({type:z.literal('setVideoTransitions'),clipId:uuid,videoIn:VideoInSchema.optional(),videoOut:TimeSchema.optional()}),
   z.strictObject({ type: z.literal('setTransform'), clipId: uuid, transform: TransformSchema, opacity: z.number().finite().min(0).max(1) }),
   z.strictObject({ type: z.literal('setGain'), clipId: uuid, gainDb: GainSchema }),
   z.strictObject({ type: z.literal('setFades'), clipId: uuid, fadeIn: TimeSchema, fadeOut: TimeSchema }),
@@ -63,7 +72,12 @@ export function planCommand(input: Project, value: unknown, allocate = () => cry
     const track = timeline.tracks[id]; if (!track) fail('MISSING_TRACK', 'Track does not exist.');
     if (track.locked) fail('TRACK_LOCKED', 'Unlock the track before editing it.'); return track;
   };
-  if (operation.type === 'relinkAsset') {
+  if(operation.type==='addTextClips'){
+    let trackId=operation.trackId;
+    if(!trackId){trackId=allocate();timeline.trackIds.push(trackId);timeline.tracks[trackId]={id:trackId,name:'Titles / subtitles',kind:'video',enabled:true,locked:false,gainDb:0};}
+    const track=unlocked(trackId);if(track.kind!=='video')fail('INCOMPATIBLE_TRACK','Text requires a video track.');
+    for(const cue of operation.cues){const id=allocate();timeline.clips[id]={id,trackId,label:cue.text.content.slice(0,80),enabled:true,start:cue.start,sourceIn:zero,duration:cue.duration,source:{kind:'text',text:cue.text}};}
+  } else if (operation.type === 'relinkAsset') {
     validateRelink(project, operation.assetId, operation.replacement);
     project.mediaAssets[operation.assetId] = operation.replacement;
   } else if (operation.type === 'addMarker') {
@@ -116,7 +130,9 @@ export function planCommand(input: Project, value: unknown, allocate = () => cry
     }
   } else {
     const clips = group(timeline, operation.clipId);
-    if (operation.type === 'moveClips') {
+    if(operation.type==='setClipEnabled')timeline.clips[operation.clipId].enabled=operation.enabled;
+    else if(operation.type==='updateText'){const clip=timeline.clips[operation.clipId];if(clip.source.kind!=='text')fail('INCOMPATIBLE_PROPERTIES','Select a text clip.');clip.source.text=operation.text;clip.label=operation.text.content.slice(0,80);}
+    else if (operation.type === 'moveClips') {
       const delta = subtract(operation.start, timeline.clips[operation.clipId].start);
       for (const [id, trackId] of Object.entries(operation.destinations ?? {})) {
         const clip = clips.find(c => c.id === id); if (!clip) fail('INVALID_DESTINATION', 'Track mapping must reference the edited linked group.');
@@ -128,8 +144,15 @@ export function planCommand(input: Project, value: unknown, allocate = () => cry
     } else if (operation.type === 'trimClip') {
       const original = timeline.clips[operation.clipId];
       // A trim preserves the source-to-timeline mapping; moving is a separate operation.
-      if (compare(subtract(operation.start, original.start), subtract(operation.sourceIn, original.sourceIn))) fail('INVALID_TRIM', 'Trim start and source in-point must change by the same amount.');
-      for (const clip of clips) { clip.start = operation.start; clip.sourceIn = operation.sourceIn; clip.duration = operation.duration; }
+      if (original.source.kind==='media'&&compare(subtract(operation.start, original.start), subtract(operation.sourceIn, original.sourceIn))) fail('INVALID_TRIM', 'Trim start and source in-point must change by the same amount.');
+      for (const clip of clips) { if(clip.keyframes)clip.keyframes=sliceAnimation(clip.keyframes,Number(framesFloor(subtract(operation.start,clip.start),project.settings.fps)),Number(framesFloor(add(subtract(operation.start,clip.start),operation.duration),project.settings.fps))); clip.start = operation.start; clip.sourceIn = clip.source.kind==='text'?zero:operation.sourceIn; clip.duration = operation.duration; }
+    } else if(operation.type==='setKeyframe'||operation.type==='deleteKeyframe'||operation.type==='clearKeyframes'){
+      const clip=timeline.clips[operation.clipId];if(timeline.tracks[clip.trackId].kind!=='video')fail('INCOMPATIBLE_PROPERTIES','Keyframes require a video clip.');
+      if(operation.type==='clearKeyframes')delete clip.keyframes;else{const keys=(clip.keyframes??={})[operation.property]??[];const next=keys.filter(k=>k.frame!==operation.frame);if(operation.type==='setKeyframe')next.push({frame:operation.frame,value:operation.value,interpolation:operation.interpolation});clip.keyframes[operation.property]=next.sort((a,b)=>a.frame-b.frame);}
+    } else if(operation.type==='setVideoTransitions'){
+      const clip=timeline.clips[operation.clipId];if(timeline.tracks[clip.trackId].kind!=='video')fail('INCOMPATIBLE_PROPERTIES','Video transitions require a video clip.');
+      if(operation.videoIn)clip.videoIn=operation.videoIn;else delete clip.videoIn;
+      if(operation.videoOut)clip.videoOut=operation.videoOut;else delete clip.videoOut;
     } else if (operation.type === 'setTransform') {
       const clip = timeline.clips[operation.clipId]; if (timeline.tracks[clip.trackId].kind !== 'video') fail('INCOMPATIBLE_PROPERTIES', 'Transform and opacity require a video clip.');
       clip.transform = operation.transform; clip.opacity = operation.opacity;
@@ -138,13 +161,17 @@ export function planCommand(input: Project, value: unknown, allocate = () => cry
       if (operation.type === 'setGain') clip.gainDb = operation.gainDb;
       else { clip.fadeIn = operation.fadeIn; clip.fadeOut = operation.fadeOut; }
     } else if (operation.type === 'splitClips') {
+      if(Object.values(timeline.clips).some(c=>c.videoIn?.kind==='dissolve'&&clips.some(p=>p.id===(c.videoIn as {fromClipId:string}).fromClipId)))fail('TRANSITION_SPLIT','Remove a referring dissolve before splitting its outgoing clip.');
       const groupId = clips.length === 2 ? allocate() : undefined;
       for (const clip of clips) {
         const left = subtract(operation.at, clip.start);
         if (compare(left, zero) <= 0 || compare(left, clip.duration) >= 0) fail('INVALID_SPLIT', 'Place the playhead strictly inside the clip.');
         const right = subtract(clip.duration, left);
+        if(compare(clip.videoIn?.duration??zero,left)>0||compare(clip.videoOut??zero,right)>0)fail('TRANSITION_SPLIT','Split outside existing video transitions, or reset them first.');
         if (compare(clip.fadeIn ?? zero, left) > 0 || compare(clip.fadeOut ?? zero, right) > 0) fail('FADE_SPLIT', 'Split outside existing fades, or reset fades first.');
-        const id = allocate(); timeline.clips[id] = { ...clip, id, start: operation.at, sourceIn: add(clip.sourceIn, left), duration: subtract(clip.duration, left), ...(groupId ? { linkGroupId: groupId } : {}), ...(clip.fadeIn !== undefined ? { fadeIn: zero } : {}) };
+        const id = allocate(); timeline.clips[id] = { ...clip, id, start: operation.at, sourceIn: clip.source.kind==='text'?zero:add(clip.sourceIn, left), duration: subtract(clip.duration, left), ...(groupId ? { linkGroupId: groupId } : {}), ...(clip.fadeIn !== undefined ? { fadeIn: zero } : {}) };
+        if(clip.keyframes){timeline.clips[id].keyframes=sliceAnimation(clip.keyframes,Number(framesFloor(left,project.settings.fps)),Number(framesFloor(clip.duration,project.settings.fps)));clip.keyframes=sliceAnimation(clip.keyframes,0,Number(framesFloor(left,project.settings.fps)));}
+        delete timeline.clips[id].videoIn;delete clip.videoOut;
         if (clip.fadeOut !== undefined) clip.fadeOut = zero;
         clip.duration = left;
       }

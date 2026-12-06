@@ -7,10 +7,11 @@ export function validateRelink(project: Project, assetId: string, replacement: M
   const original = project.mediaAssets[assetId];
   if (!original || replacement.id !== assetId || original.kind !== replacement.kind || replacement.availability.status !== 'online')
     throw new ProjectError('INCOMPATIBLE_SOURCE', 'Replacement must have the same asset type and retain its asset ID.');
-  for (const timeline of Object.values(project.timelines)) for (const clip of Object.values(timeline.clips).filter(c => c.source.assetId === assetId)) {
+  for (const timeline of Object.values(project.timelines)) for (const clip of Object.values(timeline.clips).filter(c => c.source.kind==='media'&&c.source.assetId === assetId)) {
+    if(clip.source.kind!=='media')continue;
     if (timeline.tracks[clip.trackId].locked) throw new ProjectError('TRACK_LOCKED', 'Unlock tracks using this source before relinking.');
-    const before = original.streams.find(s => s.index === clip.source.streamIndex)!;
-    const after = replacement.streams.find(s => s.index === clip.source.streamIndex);
+    const before = original.streams.find(s => s.index === (clip.source.kind==='media'?clip.source.streamIndex:-1))!;
+    const after = replacement.streams.find(s => s.index === (clip.source.kind==='media'?clip.source.streamIndex:-1));
     if (!after || after.attachedPicture || after.kind !== before.kind)
       throw new ProjectError('INCOMPATIBLE_STREAM', `Replacement must retain ${before.kind} stream index ${before.index}; automatic remapping is not allowed.`);
     const offset = (s: typeof before, a: MediaAsset) => subtract(s.startTime ?? a.startTime ?? zero, a.startTime ?? zero);

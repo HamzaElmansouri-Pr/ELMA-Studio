@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm, readdir, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm, readdir, stat, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFile } from 'node:child_process';
@@ -163,4 +163,41 @@ test('encoded A/V marker offset stays within one 30000/1001 output frame',async 
   const firstVideo=video.findIndex(v=>v>128);let firstAudio=-1;for(let i=0;i<audio.length;i+=4)if(Math.abs(audio.readFloatLE(i))>0.1){firstAudio=i/4;break;}
   assert.ok(firstVideo>=0&&firstAudio>=0);const offset=firstAudio/48000-firstVideo*1001/30000;
   measurements.push({syncOffsetSeconds:offset,firstVideoFrame:firstVideo,firstAudioSample:firstAudio});assert.ok(Math.abs(offset)<=1001/30000,`A/V offset ${offset}`);
+});
+
+test('bounded fragmented playback uses the same picture plan and lossless padded audio without altering file preview', async t => {
+  const f = await setup(); t.after(() => f.service.dispose());
+  await f.edit({ type: 'addClip', assetId: f.video.id, trackKind: 'video', start: zero, duration: at(180) });
+  const before = JSON.stringify(f.projects.current()!.project);
+  const ordinary = await f.preview('segment', 0);
+  const state = f.projects.current()!;
+  const fragmented = await f.service.request({ ...revision(state), sequence: 100, kind: 'segment', transport: 'mse', frame: 0 });
+  assert.equal(fragmented.frameCount, ordinary.frameCount); assert.equal(fragmented.transport, 'mse');
+  const { stdout: a } = await execute('ffmpeg', ['-v','error','-i',f.path(ordinary),'-map','0:v','-f','framemd5','pipe:1']);
+  const { stdout: b } = await execute('ffmpeg', ['-v','error','-i',f.path(fragmented),'-map','0:v','-f','framemd5','pipe:1']);
+  assert.equal(a, b, 'Transport does not change decoded video');
+  const probe = JSON.parse((await execute('ffprobe',['-v','error','-show_streams','-of','json',f.path(fragmented)])).stdout);
+  const audio = probe.streams.find((s: {codec_type:string}) => s.codec_type === 'audio');
+  assert.equal(audio.codec_name, 'flac'); assert.equal(Number(audio.sample_rate), 48000);
+  assert.ok(Number(audio.duration) >= 5.005 && Number(audio.duration) <= 5.101);
+  assert.equal(JSON.stringify(f.projects.current()!.project), before);
+  const hit = await f.service.request({ ...revision(state), sequence: 101, kind: 'segment', transport: 'mse', frame: 0 });
+  assert.equal(hit.cacheHit, true);
+  await assert.rejects(f.service.request({ ...revision(state), sequence: 102, kind: 'still', transport: 'mse', frame: 0 }), {code:'INVALID_RANGE'});
+});
+
+test('MSE cache reuse rejects missing sources and cancelling a running worker removes partials', async t => {
+  const f = await setup(); t.after(() => f.service.dispose());
+  await f.edit({type:'addClip',assetId:f.video.id,trackKind:'video',start:zero,duration:at(180)});
+  const state=f.projects.current()!, request={...revision(state),kind:'segment' as const,transport:'mse' as const,frame:0};
+  const pending=f.service.request({...request,sequence:200});
+  let partial=false;for(let i=0;i<400&&!partial;i++){partial=(await readdir(f.cacheDirectory)).some(name=>name.includes('.part.'));if(!partial)await new Promise(r=>setTimeout(r,10));}
+  assert.ok(partial,'Actual FFmpeg output was started before cancellation');f.service.cancel(200);
+  await assert.rejects(pending,{code:'CANCELLED'});
+  assert.ok((await readdir(f.cacheDirectory)).every(name=>!name.includes('.part.')));
+  await f.service.request({...request,sequence:201});
+  await rename(media,media+'.missing');
+  try { await assert.rejects(f.service.request({...request,sequence:202}),{code:'MISSING_MEDIA'}); }
+  finally { await rename(media+'.missing',media); }
+  await assert.rejects(f.service.request({...request,expectedRevision:state.project.revision+1,sequence:203}),{code:'STALE_REVISION'});
 });

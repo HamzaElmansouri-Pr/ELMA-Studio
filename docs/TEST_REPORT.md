@@ -1,0 +1,90 @@
+# ELMA Studio 1.0.0-rc.1 consolidated test report
+
+Date: 2026-12-06. Host: Linux 7.0.0-44-generic, Node 22.23.5, Electron 45.6.0,
+FFmpeg/FFprobe 6.1.1-3ubuntu5, X11 display `:0`, software video.
+
+This report records only results produced on this host for this candidate. It
+does not convert source inspection into test evidence, and it does not claim
+cross-distribution or hardware-decoding coverage.
+
+## Baseline
+
+- Accepted main: `3a3907ac895d8f20a474d869bd4585506abfdc6b` (PR #4 merged).
+- PR #5 head `f07ea93f6761fe238db7a24e51d28e822b354570`, merged into
+  `test/documentary-release-acceptance` as `fce9dee650d9c6f727281152cfd99e265c56dee3`.
+- Candidate base: `fce9dee`, which contains both review dependencies.
+- Release branch: `release/v1.0-rc.1`. Main is not merged or overwritten.
+
+## Unit and contract tests
+
+`npm test` (`node --experimental-strip-types --test tests/*.test.ts`): 94 tests,
+94 passed, 0 failed, 66.99 s. Includes real FFmpeg renders for transitions,
+keyframes, text, audio finishing, export and preview parity.
+
+One assertion was corrected during this pass: the preview/export graph parity
+check now normalizes the project-pixel-to-output-pixel offset factor, which the
+compiler emits explicitly. The comparison still asserts full graph equality
+apart from target dimensions and that documented scale factor.
+
+`npm run typecheck` and `npm run build` pass.
+
+## GUI acceptance
+
+`npm run test:release-v1` (`scripts/release-acceptance/v1-features.mjs`): passed.
+It creates a project, imports two stills, drops them on two video tracks, applies
+a 30-frame dissolve from the lower clip through the inspector, adds linear
+opacity keyframes at frames 0 and 30, adds a title, imports a two-cue SRT, saves,
+reopens, and exports. Verified from the saved project and the output file:
+
+- dissolve `{kind: dissolve, duration: 1 s, fromClipId: …}` persisted;
+- opacity keys `[0 → 0, 30 → 1]` persisted;
+- three text clips: `ELMA v1 acceptance`, `First cue`, `Second cue`;
+- reopen produced an identical timeline;
+- export `v1-features.mp4`: H.264 640×1080, 150 frames, 5.000 s, AAC 48 kHz stereo.
+
+## Documentary acceptance
+
+`npm run test:release-desktop` (`scripts/release-acceptance/run.mjs`): both phases
+passed, exit 0, 5 m 59 s total.
+
+Create phase: new 150 s project, six media imports plus two Remotion renders,
+three video and four audio tracks, nine splits, a real trim and a move that was
+committed, undone and redone, three stills and an overlay with position, scale,
+rotation and opacity, and three audio clips with gain and fades. Import took
+697.9 ms; peak process-tree RSS 1108.7 MiB.
+
+Reopen phase: full restart, project reopened in 695.1 ms, missing source detected
+and relinked, post-reopen edit committed, playback measured, then export.
+Verified from `verification.json` and `reopen-metrics.json`:
+
+- playback: 152 presentation timestamps, 159 decoded frames, 0 dropped, audio
+  decoded (661,788 bytes), no `waiting`/`stalled`/`error` event after playing;
+- seek latency p50 200 ms, p95 607 ms across 16 seeks;
+- export `documentary.mp4`: H.264 1920×1080, 4500 frames, 150.000 s, AAC 48 kHz
+  stereo, 68,220,269 bytes, wall time 307.6 s, peak RSS 1903.7 MiB;
+- pixel parity against preview: worst mean error 3.08/255; post-reopen opacity
+  edit mean error 1.83 versus 27.40 for the pre-edit frame;
+- audio: 7,200,000 samples, 7,200,768 decoded with 768 terminal AAC padding,
+  normalized error 7.9e-05, all 11 clip boundaries at lag 0;
+- sources unchanged, zero partial files left behind.
+
+## Packaging
+
+- `dist-appimage/ELMA-Studio-1.0.0-rc.1-x86_64.AppImage`, mode `0755`.
+- Desktop entry: `Exec=AppRun %U`, `StartupWMClass=elma-studio`.
+- Packaged startup verified: the AppImage opened window class
+  `elma-studio.elma-studio` titled `ELMA Studio` 2 s after launch, rendered the
+  full workspace, and reported `FFprobe available · ffprobe version
+  6.1.1-3ubuntu5`. Screenshot: `.desktop-test/appimage-run/startup.png`.
+- Application data stayed in `XDG_CONFIG_HOME/ELMA Studio`, outside the mount.
+- No FFmpeg/FFprobe binary is bundled; `libffmpeg.so` is Electron's own media
+  library, not a host media toolchain.
+- `resources/THIRD_PARTY_NOTICES.txt` is present in the package.
+
+## Not covered
+
+- Hardware-accelerated decoding and presentation.
+- Distributions other than the tested Linux Mint 22.x family.
+- Byte-identical rebuilds.
+- The historical export-replay timeout remains unresolved; see
+  [playback evidence](SEAMLESS_PLAYBACK.md).
