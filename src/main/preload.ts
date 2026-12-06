@@ -34,5 +34,10 @@ const api: DesktopApi = {
   shortsExportStatus: () => ipcRenderer.invoke(channels.shortsExportStatus),
   cancelShortsExport: request => ipcRenderer.invoke(channels.cancelShortsExport, request),
   chooseDirectory: () => ipcRenderer.invoke(channels.chooseDirectory),
+  generationEngines: () => ipcRenderer.invoke(channels.generationEngines),
+  startGeneration: request => ipcRenderer.invoke(channels.startGeneration, request),
+  generationStatus: () => ipcRenderer.invoke(channels.generationStatus),
+  cancelGeneration: request => ipcRenderer.invoke(channels.cancelGeneration, request),
+  importGeneration: request => ipcRenderer.invoke(channels.importGeneration, request),
 };
 contextBridge.exposeInMainWorld('elma', Object.freeze(api));
