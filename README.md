@@ -2,7 +2,7 @@
 
 A Linux-first, local-first video editor for technical documentaries.
 
-**ELMA-005B:** persistent multi-track editing with real FFmpeg video compositing, audio mixing, static transforms/opacity, gain/fades, exact preview and full-timeline MP4 export from one shared render plan.
+**1.0.0-rc.1 review candidate:** multi-track editing, transitions, keyframes, titles/SRT, audio finishing and local H.264/AAC export. GUI/package acceptance and long-playback validation remain pending. See the [user guide](docs/USER_GUIDE.md), [Linux release instructions](docs/LINUX_RELEASE.md) and [release evidence/known limitations](docs/V1_RELEASE.md).
 
 ## Linux Mint installation
 
@@ -10,7 +10,7 @@ Tested on Linux Mint 22.3 with Node 22.23.5, Electron 45.6.0 and FFprobe 6.1.1. 
 
 ```bash
 sudo apt update
-sudo apt install -y git ffmpeg util-linux
+sudo apt install -y git ffmpeg util-linux coreutils fonts-dejavu-core
 git clone https://github.com/HamzaElmansouri-Pr/ELMA-Studio.git
 cd ELMA-Studio
 nvm install

@@ -119,3 +119,15 @@ not timeline edits. This is a local Electron compatibility experiment, not a
 cross-browser or seamless-performance claim; final evidence belongs in the
 focused playback milestone report. Existing graph/admission/cache/worker limits
 remain in force; there is one serial preview worker and bounded lookahead.
+
+## v1 candidate editing extensions (release branch only)
+
+The release candidate adds optional clip-local transitions, keyframe curves and
+text sources through the existing validated command boundary and shared FFmpeg
+compiler. This is an explicit review candidate extending schema 1 additively:
+old projects retain their representation; older application builds reject new
+fields instead of dropping them. Video dissolves require overlapping clips on
+separate tracks and a covering lower peer. Same-track overlap, audio linking,
+input/pixel/graph/worker limits and revision/atomic-save semantics remain in force.
+No second compositor or implicit audio is introduced. Final acceptance belongs
+in the v1 release report; existing playback risks are not relabeled as passed.

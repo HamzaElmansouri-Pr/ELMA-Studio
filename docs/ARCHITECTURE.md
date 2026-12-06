@@ -141,3 +141,24 @@ Ollama is optional. Query its local API for availability and models when enabled
 - [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs): schema-shaped local responses support proposals, not authorization.
 
 All latency, cache, memory, and output targets above are proposed acceptance budgets. No application or upstream editor was run in ELMA-001.
+
+
+## v1.0 RC additive implementation notes
+
+The review candidate extends clips with optional clip-local integer-frame
+keyframes (opacity, X/Y, scale, rotation; linear/constant), incoming black/dissolve
+and outgoing black transitions, and a discriminated text source. Media sources
+retain their existing representation. Schema 1 remains strict and additive: older
+projects load unchanged; older builds reject unfamiliar new fields rather than
+silently dropping them. Dissolves require an explicitly covering lower-layer
+peer; no implicit audio or same-track overlap is introduced.
+
+Text clips hold bounded literal content/style in JSON. The shared FFmpeg compiler
+places drawtext in layer order, with numeric-only expressions and bounded private
+textfile resources. User text is never filter syntax. Temporary text files are
+removed in a finally block. Content contributes to preview cache identity.
+The compiler version is `elma-render-7`. Media input limits remain 32 per preview
+window/64 per export; text adds a separate 512-clip cap and shares the unchanged
+64 kB graph limit. Worker isolation, source fingerprinting, frozen export revision,
+atomic publication, history bounds and render headroom checks remain in force.
+See [release evidence](V1_RELEASE.md) for measured versus pending verification.
