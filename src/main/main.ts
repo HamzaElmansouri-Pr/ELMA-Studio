@@ -186,6 +186,16 @@ async function createWindow() {
       capabilities: ['map-video', 'map-still', 'data-map', 'camera-moves'],
       resources: { device: 'cpu', modelBytes: null, memoryBytes: null },
     }] satisfies EngineStatus[];
+  }, false);
+  register(channels.startGeneration, value => generations.enqueue(value));
+  register(channels.generationStatus, () => generations.status(), false);
+  register(channels.cancelGeneration, value => generations.cancel((value as { jobId?: string } | undefined)?.jobId), false);
+  register(channels.importGeneration, async value => {
+    const request = RevisionSchema.extend({ jobId: z.uuid() }).parse(value);
+    const job = generations.status().jobs.find(entry => entry.id === request.jobId);
+    if (!job?.output || !job.provenance) throw new ProjectError('MISSING_OUTPUT', 'That generation has no published output.');
+    return projects.importMedia({ sessionId: request.sessionId, expectedRevision: request.expectedRevision },
+      async () => [job.output!.path], undefined, job.provenance);
   });
   register(channels.importTranscript, async value => {
     const request = RevisionSchema.extend({ assetId: z.uuid(), language: z.enum(['en', 'fr', 'ar', 'ary']) }).parse(value);

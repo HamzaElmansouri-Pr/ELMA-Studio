@@ -18,7 +18,7 @@ export const MapHighlightSchema = z.strictObject({
   style: z.enum(mapStyles).optional(),
   color: hex.optional(),
   label: z.string().max(80).nullable().optional(),
-  capital: z.boolean().optional(),
+  capital: z.union([z.boolean(), z.string().trim().max(80)]).optional(),
 });
 export type MapHighlight = z.infer<typeof MapHighlightSchema>;
 
@@ -62,7 +62,7 @@ export function toMapcastScene(scene: MapScene): Record<string, unknown> {
     ...(h.style ? { style: h.style } : {}),
     ...(h.color ? { color: h.color } : {}),
     ...(h.label === null ? { label: false } : h.label ? { label: h.label } : {}),
-    ...(h.capital ? { capital: true } : {}),
+    ...(h.capital === true ? { capital: true } : typeof h.capital === 'string' ? { capital: h.capital } : {}),
   }));
   if (scene.data) value.data = {
     values: scene.data.values,

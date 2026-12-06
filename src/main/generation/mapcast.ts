@@ -82,7 +82,7 @@ export class MapcastEngine implements GenerationEngine {
     const provenance: GenerationProvenance = {
       provider: 'local-generation', engineId: 'mapcast', engineVersion: MAPCAST_VERSION,
       model: `mapcast@${MAPCAST_VERSION}`, generatedAt: new Date().toISOString(),
-      parameters: { preset: request.parameters.preset, aspect: scene.aspect, camera: scene.camera, basemap: scene.basemap, duration: scene.duration, fps: scene.fps, preview: still },
+      parameters: { preset: request.parameters.preset, aspect: scene.aspect, camera: scene.camera, basemap: scene.basemap, duration: scene.duration, fps: scene.fps, preview: still, scene: payload },
       inputs: [], outputSha256: sha256,
       recipe: `${still ? 'still' : 'video'} ${scene.aspect} ${scene.camera} ${scene.basemap} ${scene.duration}s@${scene.fps}fps`,
       attribution: credit.slice(0, 600), requiresNetwork: true,
