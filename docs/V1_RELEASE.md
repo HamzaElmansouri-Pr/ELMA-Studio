@@ -49,7 +49,7 @@ curve. Timeline diamonds and the inspector navigate and edit keys. Legacy projec
 need no migration. Curves are numeric-only FFmpeg expressions in the shared plan;
 animated stills repeat before transforms rather than freezing the first frame.
 Worst-case scale/rotation participates in the existing resource admission limits.
-Cache plan version advances to `elma-render-6`.
+Cache plan version advances to `elma-render-7`.
 
 Six focused tests passed: transitions, animation evaluation, validation/history,
 NTSC trim/split/persistence, and real FFmpeg animation preview/export. The final
