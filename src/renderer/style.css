@@ -776,3 +776,15 @@ fieldset {
 .clip-properties input[type="checkbox"] {width:auto;}
 
 .timeline-clip.clip-disabled {opacity:.45;background-image:repeating-linear-gradient(135deg,transparent,transparent 7px,#0003 7px,#0003 9px);}
+
+.historical-studio { display: flex; flex-direction: column; gap: 8px; padding: 10px; overflow-y: auto; max-height: 100%; }
+.historical-studio header { display: flex; align-items: center; gap: 8px; }
+.historical-studio header h2 { font-size: 13px; margin: 0; flex: 1; }
+.historical-studio fieldset { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+.historical-studio legend { font-size: 11px; opacity: 0.75; padding: 0 4px; }
+.historical-studio label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; }
+.historical-studio label.check { flex-direction: row; align-items: center; gap: 6px; }
+.historical-studio input[type="range"] { width: 100%; }
+.framing-preview { display: flex; flex-direction: column; gap: 4px; }
+.framing-window { position: relative; overflow: hidden; width: 100%; background: #000; border-radius: 3px; }
+.framing-window img { width: 100%; height: 100%; object-fit: cover; transform-origin: center; }
