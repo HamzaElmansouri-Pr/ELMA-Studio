@@ -72,6 +72,33 @@ Regeneration always publishes a new file; the previous output is never replaced.
 - Cancellation terminates the whole process group with `SIGTERM` then `SIGKILL`.
 - One heavy job at a time, shared with the other engines.
 
+### Equation handling
+
+The `equation` field is restricted arithmetic, never LaTeX. It accepts only numbers, `x`, `y`,
+`t`, `n`, `+ - * / ( ) ^`, spaces and at most one `=`. The renderer parses that grammar and
+**generates** the LaTeX itself, so `\input`, `\write18`, `\catcode`, macro definitions and
+`\usepackage` cannot reach TeX at all. The generated string is checked against a whitelist of
+the only commands this module emits (`\frac`, `\cdot`, `\left`, `\right`) before it is used.
+
+### Expression bounds
+
+`compile_expression` rejects an expression with more than 64 AST nodes or nesting deeper than
+16, and bounds numeric literals, bases and exponents to a magnitude of 1e6 and an exponent of
+8. Undefined points — division by zero, overflow, non-finite results — return `NaN` so the
+graph shows a gap instead of aborting the render. `eval()` is never used.
+
+### Scratch cleanup
+
+The renderer creates its working directory under `ELMA_MANIM_TMPDIR` with the run id in the
+name, and removes it in a `finally` block, on `SIGTERM`, and at interpreter exit. A `SIGKILL`
+cannot run cleanup, so the parent sweeps only directories matching `elma-manim-<runId>-` inside
+its own work root. Nothing outside that root is ever touched.
+
+### Detection bounds
+
+Version detection is capped at 10 s with `SIGKILL` on timeout and 4 KiB of captured output, so
+a broken interpreter cannot hang detection or grow memory without bound.
+
 ## Typography
 
 English and French render reliably. Arabic and Darija are **not** verified: Manim's text
