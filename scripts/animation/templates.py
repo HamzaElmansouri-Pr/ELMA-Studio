@@ -8,6 +8,7 @@ TypeScript schema has already accepted.
 from manim import (
     DOWN,
     LEFT,
+    ORIGIN,
     RIGHT,
     UP,
     Arrow,
