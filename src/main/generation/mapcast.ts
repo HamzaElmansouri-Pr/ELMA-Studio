@@ -79,17 +79,20 @@ export class MapcastEngine implements GenerationEngine {
     const extension = still ? 'png' : 'mp4';
     const payload = JSON.stringify(toMapcastScene(scene));
     onProgress(still ? 'Rendering still frame' : 'Rendering frames', 5);
-    let credit = '';
+    let credit = '', bytes = 0, sha256 = '', probe: { width: number; height: number; duration: number; fps: string; frames: number } | null = null;
     const path = await publishOutput(this.directory(), request.text, async temporary => {
       credit = await this.run(found.binary!, temporary, payload, request.parameters.previewAt, signal, onProgress);
+      // Validation runs on the private temporary file, before it is linked to a public name:
+      // an oversized, corrupt or truncated render must never become visible.
+      const info = await stat(temporary);
+      if (info.size > MAX_OUTPUT_BYTES) throw new ProjectError('OUTPUT_TOO_LARGE', 'The rendered map exceeds the output size limit.');
+      probe = await this.probe(temporary, still, signal);
+      sha256 = await hashFile(temporary);
+      bytes = info.size;
     }, extension);
-    const info = await stat(path);
-    if (info.size > MAX_OUTPUT_BYTES) throw new ProjectError('OUTPUT_TOO_LARGE', 'The rendered map exceeds the output size limit.');
-    const probe = await this.probe(path, still, signal);
-    const sha256 = await hashFile(path);
     const output: GenerationOutput = still
-      ? { path, bytes: info.size, kind: 'image', durationSeconds: 0, width: probe.width, height: probe.height }
-      : { path, bytes: info.size, kind: 'video', durationSeconds: probe.duration, width: probe.width, height: probe.height, fps: probe.fps, frames: probe.frames };
+      ? { path, bytes, kind: 'image', durationSeconds: 0, width: probe!.width, height: probe!.height }
+      : { path, bytes, kind: 'video', durationSeconds: probe!.duration, width: probe!.width, height: probe!.height, fps: probe!.fps, frames: probe!.frames };
     const provenance: GenerationProvenance = {
       provider: 'local-generation', engineId: 'mapcast', engineVersion: MAPCAST_VERSION,
       model: `mapcast@${MAPCAST_VERSION}`, generatedAt: new Date().toISOString(),
@@ -138,17 +141,17 @@ export class MapcastEngine implements GenerationEngine {
   }
 
   private async probe(path: string, still: boolean, signal: AbortSignal) {
+    const { runMediaProcess } = await import('../media-process.ts');
     const entries = still ? 'stream=codec_type,width,height' : 'stream=codec_type,width,height,nb_read_frames,avg_frame_rate:format=duration';
-    const raw = await new Promise<string>((resolve, reject) => {
-      const child = spawn('ffprobe', ['-v', 'error', '-count_frames', '-show_entries', entries, '-of', 'json', path], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-      let out = '', err = '';
-      const abort = () => child.kill('SIGKILL');
-      signal.addEventListener('abort', abort, { once: true });
-      child.stdout.on('data', chunk => { out += String(chunk); });
-      child.stderr.on('data', chunk => { err += String(chunk); });
-      child.on('error', reject);
-      child.on('close', code => { signal.removeEventListener('abort', abort); code === 0 ? resolve(out) : reject(new ProjectError('INVALID_OUTPUT', err.trim() || 'ffprobe failed.')); });
-    });
+    // runMediaProcess bounds the probe with a timeout and terminates the child on abort, so a
+    // cancelled job cannot leave an orphaned ffprobe behind.
+    let raw: string;
+    try {
+      raw = await runMediaProcess('ffprobe', ['-v', 'error', '-count_frames', '-show_entries', entries, '-of', 'json', path], signal, 60000);
+    } catch (error) {
+      if (error instanceof ProjectError && error.code === 'CANCELLED') throw error;
+      throw new ProjectError('INVALID_OUTPUT', error instanceof Error ? error.message : 'ffprobe failed.');
+    }
     const parsed = JSON.parse(raw) as { streams?: { codec_type?: string; width?: number; height?: number; nb_read_frames?: string; avg_frame_rate?: string }[]; format?: { duration?: string } };
     const video = parsed.streams?.find(stream => stream.codec_type === 'video');
     if (!video?.width || !video.height) throw new ProjectError('INVALID_OUTPUT', 'The rendered map has no video stream.');
