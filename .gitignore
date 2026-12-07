@@ -6,3 +6,6 @@ dist/
 *.tsbuildinfo
 # Packaged applications and generated release outputs
 dist-appimage/
+# Python bytecode from the trusted animation templates
+__pycache__/
+*.pyc

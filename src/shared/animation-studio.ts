@@ -73,9 +73,10 @@ export const AnimationSceneSchema = z.strictObject({
   series: z.array(AnimationSeriesSchema).max(8).default([]),
   // Timeline.
   events: z.array(AnimationEventSchema).max(8).default([]),
-  // Math graph.
+  // Math graph. The equation is restricted arithmetic, not LaTeX: the renderer generates the
+  // LaTeX itself, so no command, macro or file access can be smuggled through this field.
   expression: z.string().trim().max(60).default(''),
-  equation: z.string().trim().max(120).default(''),
+  equation: z.string().trim().max(120).regex(/^[0-9xytn+\-*/().^= ]*$/).default(''),
   domain: z.tuple([z.number().finite().min(-50).max(50), z.number().finite().min(-50).max(50)]).default([-4, 4]),
   // Comparison.
   before: z.string().trim().max(60).default(''),
@@ -97,6 +98,10 @@ export function validateAnimationScene(template: AnimationTemplate, scene: Anima
   if (template === 'math-graph') {
     if (!scene.expression) return 'A graph needs an expression.';
     if (!/^[0-9x+\-*/().^ ]+$/i.test(scene.expression)) return 'The expression may only use numbers, x, + - * / ( ) and ^.';
+    if (scene.equation) {
+      if (!/^[0-9xytn+\-*/().^= ]+$/.test(scene.equation)) return 'The equation may only use numbers, x, y, t, n, + - * / ( ) ^ and =.';
+      if ((scene.equation.match(/=/g) ?? []).length > 1) return 'An equation may contain at most one =.';
+    }
     if (scene.domain[0] >= scene.domain[1]) return 'The domain start must be below its end.';
   }
   return null;
