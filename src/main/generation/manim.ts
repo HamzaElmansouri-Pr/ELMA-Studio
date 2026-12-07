@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { access, constants, stat } from 'node:fs/promises';
+import { access, constants, readdir, rm, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,8 @@ import type { GenerationEngine } from './queue.ts';
 export const MANIM_MIN_VERSION = '0.19.0';
 export const MANIM_MAX_BYTES = 512 * 1024 * 1024;
 export const MANIM_TIMEOUT_MS = 15 * 60 * 1000;
+export const PROBE_TIMEOUT_MS = 10 * 1000;
+export const PROBE_MAX_OUTPUT = 4096;
 
 const script = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'scripts', 'animation', 'render.py');
 
@@ -34,12 +36,33 @@ function interpreterCandidates() {
 
 function probeVersion(python: string): Promise<string | null> {
   return new Promise(resolve => {
+    let settled = false, out = '', timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (value: string | null) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(value);
+    };
     const child = spawn(python, ['-c', 'import manim; print(manim.__version__)'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-    let out = '';
-    child.stdout.on('data', chunk => { out += String(chunk); });
-    child.on('error', () => resolve(null));
-    child.on('close', code => { const match = /(\d+\.\d+\.\d+)/.exec(out); resolve(code === 0 && match ? match[1] : null); });
+    // Detection must never hang or accumulate unbounded output: an interpreter that blocks or
+    // prints forever previously kept this promise pending for the life of the process.
+    timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* already gone */ } finish(null); }, PROBE_TIMEOUT_MS);
+    child.stdout.on('data', chunk => {
+      if (out.length < PROBE_MAX_OUTPUT) out += String(chunk).slice(0, PROBE_MAX_OUTPUT - out.length);
+    });
+    child.stderr.on('data', () => undefined);
+    child.on('error', () => finish(null));
+    child.on('close', code => { const match = /(\d+\.\d+\.\d+)/.exec(out); finish(code === 0 && match ? match[1] : null); });
   });
+}
+
+// A SIGKILLed renderer cannot clean up after itself, so the parent removes only the directories
+// it named for this run, inside its own work root. Nothing outside that root is ever touched.
+export async function sweepWork(root: string, runId: string) {
+  let entries: string[];
+  try { entries = await readdir(root); } catch { return; }
+  const prefix = `elma-manim-${runId}-`;
+  await Promise.all(entries.filter(name => name.startsWith(prefix)).map(name => rm(join(root, name), { recursive: true, force: true })));
 }
 
 export interface ManimDetection {
@@ -80,20 +103,27 @@ export class ManimEngine implements GenerationEngine {
     const found = await detectManim();
     if (!found.available || !found.python) throw new ProjectError('ENGINE_UNAVAILABLE', found.detail);
     const { template, scene } = request.parameters;
-    const payload = JSON.stringify({ template, scene, outputPath: '' });
+    const runId = randomUUID().replace(/-/g, '').slice(0, 24);
+    const workRoot = join(this.directory(), '.manim-work');
+    const payload = JSON.stringify({ template, scene, outputPath: '', runId });
     onProgress('Rendering animation', 5);
 
     let bytes = 0, sha256 = '', probe: { width: number; height: number; duration: number; fps: string; frames: number } | null = null;
-    const path = await publishOutput(this.directory(), request.text, async temporary => {
-      // The renderer needs the real output path inside the payload, so it is filled per attempt.
-      await this.run(found.python!, temporary, JSON.stringify({ template, scene, outputPath: temporary }), signal, onProgress);
-      // Validation runs on the private temporary file, before it is linked to a public name.
-      const info = await stat(temporary);
-      if (info.size > MANIM_MAX_BYTES) throw new ProjectError('OUTPUT_TOO_LARGE', 'The rendered animation exceeds the output size limit.');
-      probe = await this.probe(temporary, signal);
-      sha256 = await hashFile(temporary);
-      bytes = info.size;
-    }, 'mp4');
+    let path: string;
+    try {
+      path = await publishOutput(this.directory(), request.text, async temporary => {
+        // The renderer needs the real output path inside the payload, so it is filled per attempt.
+        await this.run(found.python!, temporary, JSON.stringify({ template, scene, outputPath: temporary, runId }), signal, onProgress, workRoot);
+        // Validation runs on the private temporary file, before it is linked to a public name.
+        const info = await stat(temporary);
+        if (info.size > MANIM_MAX_BYTES) throw new ProjectError('OUTPUT_TOO_LARGE', 'The rendered animation exceeds the output size limit.');
+        probe = await this.probe(temporary, signal);
+        sha256 = await hashFile(temporary);
+        bytes = info.size;
+      }, 'mp4');
+    } finally {
+      await sweepWork(workRoot, runId);
+    }
 
     const output: GenerationOutput = {
       path, bytes, kind: 'video', durationSeconds: probe!.duration,
@@ -113,10 +143,15 @@ export class ManimEngine implements GenerationEngine {
     return { output, provenance };
   }
 
-  private run(python: string, temporary: string, payload: string, signal: AbortSignal, onProgress: (phase: string, progress: number) => void) {
+  private run(python: string, temporary: string, payload: string, signal: AbortSignal, onProgress: (phase: string, progress: number) => void, workRoot: string) {
     return new Promise<void>((resolve, reject) => {
       if (signal.aborted) { reject(new ProjectError('CANCELLED', 'The animation render was cancelled.')); return; }
-      const child = spawn(python, [script], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: true });
+      const child = spawn(python, [script], {
+        stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: true,
+        // The renderer keeps every scratch directory under this root, so the parent can sweep
+        // a killed run without guessing at paths.
+        env: { ...process.env, ELMA_MANIM_TMPDIR: workRoot },
+      });
       let stderr = '', settled = false;
       const finish = (error?: Error) => {
         if (settled) return; settled = true;

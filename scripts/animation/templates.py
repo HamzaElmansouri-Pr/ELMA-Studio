@@ -5,6 +5,9 @@ model supplied source: the renderer only ever passes labels, numbers and colours
 TypeScript schema has already accepted.
 """
 
+import math
+import re
+
 from manim import (
     DOWN,
     LEFT,
@@ -196,39 +199,183 @@ def math_graph(scene, data, palette):
     axes = Axes(x_range=[low, high, 1], y_range=[-6, 6, 2], x_length=8.4, y_length=4.6,
                 axis_config={"color": palette["muted"], "include_numbers": True, "font_size": 16})
     axes.move_to(ORIGIN).shift(DOWN * 0.4)
-    graph = axes.plot(lambda x: eval_expression(data["expression"], x), color=palette["accent"], x_range=[low, high])
+    # Compile once: the previous version re-parsed the expression for every sampled x.
+    plot = compile_expression(data["expression"])
+    graph = axes.plot(plot, color=palette["accent"], x_range=[low, high])
     scene.add(axes, graph)
     animations = [Create(axes), Create(graph)]
     if data.get("equation"):
-        equation = MathTex(data["equation"], font_size=40, color=palette["fg"]).to_corner(UP + RIGHT, buff=0.6)
+        # The equation is never passed through as LaTeX. It is parsed as restricted arithmetic
+        # and re-emitted by our own renderer, so no command, macro or file access can reach TeX.
+        equation = MathTex(latex_from_expression(data["equation"]), font_size=40, color=palette["fg"]).to_corner(UP + RIGHT, buff=0.6)
         scene.add(equation)
         animations.append(Write(equation))
     return animations
 
 
-# A tiny arithmetic evaluator: the schema has already restricted the expression to numbers,
-# x, + - * / ( ) and ^, and Python's ast keeps it that way instead of calling eval().
-def eval_expression(expression, x):
-    import ast
-    import operator
+# Bounds for the arithmetic evaluator. They exist so a hostile or careless expression cannot
+# burn CPU or memory: 9^9^9 previously recursed into an unbounded exponentiation.
+MAX_NODES = 64
+MAX_DEPTH = 16
+MAX_EXPONENT = 8.0
+MAX_MAGNITUDE = 1e6
+ALLOWED_NAMES = frozenset({"x", "y", "t", "n"})
+EXPRESSION_CHARS = re.compile(r"[0-9xytn+\-*/().^ ]+")
+EQUATION_CHARS = re.compile(r"[0-9xytn+\-*/().^= ]+")
 
-    operators = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
-                 ast.Div: operator.truediv, ast.Pow: operator.pow, ast.USub: operator.neg}
+
+def _parse(expression, limit=60):
+    """Parse restricted arithmetic into an AST, rejecting anything outside the grammar."""
+    import ast
+
+    if not isinstance(expression, str) or not expression or len(expression) > limit:
+        raise ValueError("expression is empty or too long")
+    if not EXPRESSION_CHARS.fullmatch(expression):
+        raise ValueError("expression uses unsupported characters")
+    tree = ast.parse(expression.replace("^", "**"), mode="eval")
+    if sum(1 for _ in ast.walk(tree)) > MAX_NODES:
+        raise ValueError("expression is too complex")
+
+    def depth(node, level=0):
+        if level > MAX_DEPTH:
+            raise ValueError("expression is nested too deeply")
+        for child in ast.iter_child_nodes(node):
+            depth(child, level + 1)
+
+    depth(tree)
+    return tree
+
+
+def compile_expression(expression):
+    """Compile restricted arithmetic into a bounded callable.
+
+    Undefined points (division by zero, overflow, non-finite results) return NaN so a graph
+    shows a gap instead of aborting the whole render.
+    """
+    import ast
+
+    tree = _parse(expression)
 
     def walk(node):
         if isinstance(node, ast.Expression):
             return walk(node.body)
-        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
-            return float(node.value)
-        if isinstance(node, ast.Name) and node.id == "x":
-            return float(x)
-        if isinstance(node, ast.BinOp) and type(node.op) in operators:
-            return operators[type(node.op)](walk(node.left), walk(node.right))
-        if isinstance(node, ast.UnaryOp) and type(node.op) in operators:
-            return operators[type(node.op)](walk(node.operand))
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
+                raise ValueError("unsupported constant")
+            value = float(node.value)
+            if not math.isfinite(value) or abs(value) > MAX_MAGNITUDE:
+                raise ValueError("constant out of range")
+            return lambda _x: value
+        if isinstance(node, ast.Name):
+            if node.id not in ALLOWED_NAMES:
+                raise ValueError("unsupported name")
+            return lambda x: float(x)
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            operand = walk(node.operand)
+            return lambda x: -operand(x)
+        if isinstance(node, ast.BinOp):
+            left, right = walk(node.left), walk(node.right)
+            if isinstance(node.op, ast.Add):
+                return lambda x: left(x) + right(x)
+            if isinstance(node.op, ast.Sub):
+                return lambda x: left(x) - right(x)
+            if isinstance(node.op, ast.Mult):
+                return lambda x: left(x) * right(x)
+            if isinstance(node.op, ast.Div):
+                def divide(x):
+                    numerator, denominator = left(x), right(x)
+                    if denominator == 0:
+                        return math.nan
+                    try:
+                        return numerator / denominator
+                    except (ArithmeticError, ValueError):
+                        return math.nan
+                return divide
+            if isinstance(node.op, ast.Pow):
+                def power(x):
+                    base, exponent = left(x), right(x)
+                    if not (math.isfinite(base) and math.isfinite(exponent)):
+                        return math.nan
+                    if abs(exponent) > MAX_EXPONENT or abs(base) > MAX_MAGNITUDE:
+                        return math.nan
+                    try:
+                        return base ** exponent
+                    except (ArithmeticError, ValueError):
+                        return math.nan
+                return power
         raise ValueError("unsupported expression")
 
-    return walk(ast.parse(expression.replace("^", "**"), mode="eval"))
+    body = walk(tree)
+
+    def evaluate(x):
+        try:
+            value = float(body(x))
+        except (ArithmeticError, ValueError, TypeError):
+            return math.nan
+        if not math.isfinite(value) or abs(value) > MAX_MAGNITUDE:
+            return math.nan
+        return value
+
+    return evaluate
+
+
+def eval_expression(expression, x):
+    """Single-point evaluation, kept for callers that only need one sample."""
+    return compile_expression(expression)(x)
+
+
+# LaTeX is generated, never accepted. Every command that can appear in the output is listed
+# here, so a stray backslash from any source is a hard error rather than a TeX primitive.
+LATEX_COMMANDS = ("\\frac", "\\cdot", "\\left", "\\right")
+LATEX_SAFE = re.compile(r"^(?:[0-9a-zA-Z+\-*/=()., ]|\\frac|\\cdot|\\left|\\right|\^|\{|\})*$")
+
+
+def _number(value):
+    number = float(value)
+    if number.is_integer():
+        return str(int(number))
+    return ("%.6f" % number).rstrip("0").rstrip(".")
+
+
+def _render(node, parent_precedence=0):
+    import ast
+
+    if isinstance(node, ast.Constant):
+        return _number(node.value)
+    if isinstance(node, ast.Name):
+        if node.id not in ALLOWED_NAMES:
+            raise ValueError("unsupported name")
+        return node.id
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        return "-" + _render(node.operand, 3)
+    if isinstance(node, ast.BinOp):
+        if isinstance(node.op, ast.Div):
+            body = "\\frac{%s}{%s}" % (_render(node.left), _render(node.right))
+            precedence = 2
+        elif isinstance(node.op, ast.Pow):
+            body = "{%s}^{%s}" % (_render(node.left, 4), _render(node.right))
+            precedence = 3
+        else:
+            symbol = {ast.Add: "+", ast.Sub: "-", ast.Mult: "\\cdot"}[type(node.op)]
+            precedence = 1 if isinstance(node.op, (ast.Add, ast.Sub)) else 2
+            body = "%s %s %s" % (_render(node.left, precedence), symbol, _render(node.right, precedence + 1))
+        return "(%s)" % body if precedence < parent_precedence else body
+    raise ValueError("unsupported equation")
+
+
+def latex_from_expression(text):
+    """Turn restricted arithmetic into LaTeX that this module generated itself."""
+    if not isinstance(text, str) or len(text) > 120:
+        raise ValueError("equation is too long")
+    if not EQUATION_CHARS.fullmatch(text.strip()):
+        raise ValueError("equation uses unsupported characters")
+    sides = text.split("=")
+    if len(sides) > 2:
+        raise ValueError("an equation may contain at most one =")
+    rendered = " = ".join(_render(_parse(side.strip(), 120).body) for side in sides)
+    if not LATEX_SAFE.fullmatch(rendered):
+        raise ValueError("generated LaTeX failed its safety check")
+    return rendered
 
 
 TEMPLATES = {
