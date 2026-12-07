@@ -161,6 +161,9 @@ svg {
 .workspace.shorts-open {
   grid-template-columns:var(--left) 7px minmax(320px,1fr) 7px var(--right) 7px minmax(300px,380px);
 }
+.workspace.historical-open {
+  grid-template-columns:var(--left) 7px minmax(320px,1fr) 7px var(--right) 7px minmax(300px,380px);
+}
 .panel.shorts { display:flex; flex-direction:column; min-height:0; }
 .panel.voice { display:flex; flex-direction:column; min-height:0; }
 .voice-body { display:flex; flex-direction:column; gap:8px; min-height:0; overflow:auto; padding:8px 10px 12px; }

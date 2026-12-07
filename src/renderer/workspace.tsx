@@ -223,7 +223,7 @@ export function Workspace() {
     </header>
     {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss error">×</button></div>}
     {importIssues.length > 0 && <div className="import-issues" role="alert"><button aria-label="Dismiss import errors" onClick={() => setImportIssues([])}>×</button><strong>Some files could not be imported</strong><ul>{importIssues.map((issue, index) => <li key={index}>{issue.file.split('/').pop()}: {issue.message}</li>)}</ul></div>}
-    <div className={`workspace${transcriptOpen ? ' transcript-open' : ''}${shortsOpen ? ' shorts-open' : ''}`} ref={grid} style={{ '--left': `${effectiveLeft}px`, '--right': `${rightWidth}px`, '--upper': `${effectiveUpper}px` } as CSSProperties}>
+    <div className={`workspace${transcriptOpen ? ' transcript-open' : ''}${shortsOpen ? ' shorts-open' : ''}${historicalOpen ? ' historical-open' : ''}`} ref={grid} style={{ '--left': `${effectiveLeft}px`, '--right': `${rightWidth}px`, '--upper': `${effectiveUpper}px` } as CSSProperties}>
       <aside className="panel library" aria-label="Media library">
         <MediaLibrary session={session} selected={selectedAsset} onSelect={id => { setSelectedAsset(id); setSelectedClip(null); setSelectedMarker(null); }} onRelink={() => void relinkMedia()} onImport={() => void importMedia()} onImportRemotion={metadata => importMedia(metadata)} busy={busy}/>
       </aside>

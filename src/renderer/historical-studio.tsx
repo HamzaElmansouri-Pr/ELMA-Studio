@@ -29,9 +29,19 @@ export function HistoricalStudio({ session, busy, playhead, onEdit, onRefresh, o
   const asset = images.find(entry => entry.id === assetId) ?? null;
 
   useEffect(() => {
-    void window.elma.generationEngines().then(result => {
-      if (result.ok) setEngine(result.value.find(entry => entry.id === 'historical') ?? null);
-    });
+    // A single failed probe at mount must not leave the panel permanently unavailable, so the
+    // status is retried a few times before it is reported as missing.
+    let cancelled = false;
+    const probe = async (attempt: number) => {
+      try {
+        const result = await window.elma.generationEngines();
+        if (cancelled) return;
+        if (result.ok) { setEngine(result.value.find(entry => entry.id === 'historical') ?? null); return; }
+      } catch { /* retried below */ }
+      if (!cancelled && attempt < 3) setTimeout(() => void probe(attempt + 1), 500);
+    };
+    void probe(0);
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -70,12 +80,23 @@ export function HistoricalStudio({ session, busy, playhead, onEdit, onRefresh, o
     setScrub(0);
   }
 
+  // A rejected value keeps the last valid scene and reports the field, so a typed number can never
+  // throw out of a state updater and take the renderer down with it.
+  function reject(error: { issues: { path: PropertyKey[]; message: string }[] }) {
+    const issue = error.issues[0];
+    onError(`${issue.path.join('.') || 'value'}: ${issue.message}`);
+  }
+
   function patch(values: Partial<HistoricalScene>) {
-    setScene(current => HistoricalSceneSchema.parse({ ...current, ...values }));
+    const next = HistoricalSceneSchema.safeParse({ ...scene, ...values });
+    if (!next.success) { reject(next.error); return; }
+    setScene(next.data);
   }
 
   function patchCamera(values: Partial<HistoricalScene['camera']>) {
-    setScene(current => HistoricalSceneSchema.parse({ ...current, camera: { ...current.camera, ...values } }));
+    const next = HistoricalSceneSchema.safeParse({ ...scene, camera: { ...scene.camera, ...values } });
+    if (!next.success) { reject(next.error); return; }
+    setScene(next.data);
   }
 
   async function generate() {

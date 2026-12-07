@@ -174,11 +174,13 @@ async function createWindow() {
     return result.canceled || !result.filePaths[0] ? null : result.filePaths[0];
   }, false);
   register(channels.startShortsExport, value => shortsExports.start(value));
+  // One engine's detection failing must not hide the others: each probe falls back to unavailable.
+  const attempt = async <T>(run: () => Promise<T>, fallback: T): Promise<T> => { try { return await run(); } catch { return fallback; } };
   register(channels.generationEngines, async () => {
-    const found = await detectVoxcpm();
-    const maps = await detectMapcast();
-    const animations = await detectManim();
-    const stills = await new HistoricalEngine(generationOutput).status();
+    const found = await attempt(detectVoxcpm, { python: null, model: null, version: null, detail: 'Voice engine detection failed.' });
+    const maps = await attempt(detectMapcast, { available: false, binary: null, version: null, detail: 'Mapcast detection failed.' });
+    const animations = await attempt(detectManim, { available: false, python: null, version: null, detail: 'Manim detection failed.' });
+    const stills = await attempt(() => new HistoricalEngine(generationOutput).status(), { status: 'unavailable' as const, version: null, detail: 'FFmpeg detection failed.' });
     return [{
       id: 'voxcpm2', label: 'VoxCPM2 voice', version: found.version,
       status: found.python && found.model ? 'available' : 'unavailable', detail: found.detail,

@@ -15,6 +15,11 @@ differs. `crop` fills the frame and loses edges; `black` and `blur` keep every p
 the background through a depth map used as alpha. Without a supplied map a radial fallback is
 generated with `geq`, which is a documented approximation, not a 3D reconstruction.
 
+An external depth map is FFmpeg input 1 (`[1:v]`), because input 0 is always the photograph.
+It is scaled to the output size and converted to 8-bit gray, and `invertDepth` negates it so a
+map that stores near as white can be flipped. The map must match the source dimensions
+exactly; a mismatch is refused before any frame is rendered.
+
 **AI depth** — not implemented. Depth Anything V2 is not installed and no weights were
 downloaded.
 
@@ -56,13 +61,29 @@ to a public name, so an invalid render is never visible. 512 MiB cap, 10 minute 
 
 Engine and version, mode, preset, aspect, duration, fps, background, zoom range, easing,
 parallax strength, depth-map reference or `radial-fallback`, source path, size and mtime,
-output SHA-256 and the full recipe. `requiresNetwork` is always `false`.
+output SHA-256 and the full recipe. `requiresNetwork` is always `false`. When a depth map is
+supplied it is recorded as a second input with its own path, size and mtime, so both inputs of
+a parallax render are identifiable after the fact.
 
 ## Authenticity
 
 The studio animates the camera; it does not alter what the photograph depicts. It does not
 invent people, objects or events, and it does not replace the archival original. Attribution
 supplied with the source is preserved in the asset record.
+
+## Verification
+
+- `tests/historical.test.ts` — camera maths, filter graph, presets, validation (unit).
+- `tests/historical-depth.test.ts` — real FFmpeg render from a source plus a same-resolution
+  grayscale depth map: 1920×1080 H.264, exact frame count, inversion changes the pixels,
+  the external map differs from the radial fallback, both inputs keep their size and mtime,
+  and a mismatched map is refused with nothing published. Gated by
+  `ELMA_HISTORICAL_ACCEPTANCE=1`.
+- `tests/historical-acceptance.test.ts` — the three-scene acceptance (push-in, pan, parallax).
+- `scripts/historical-desktop-smoke.mjs` — Electron GUI acceptance: import, preset and mode
+  change, zoom and focus sliders, preview scrub, invalid value reported, cancellation through
+  the UI, real render, import, insert at the playhead, save, reopen, and a missing source that
+  fails without taking the renderer down.
 
 ## Limits
 

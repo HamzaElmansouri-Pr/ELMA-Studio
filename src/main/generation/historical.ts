@@ -71,8 +71,9 @@ export function buildFilter(scene: HistoricalScene): string {
   // of each pixel belongs to the foreground. Without a supplied map a radial fallback is used,
   // which is a documented approximation rather than a claim of real 3D reconstruction.
   const strength = scene.parallax.strength;
+  // Input 0 is the source still and input 1 is the optional depth map, so the map is [1:v].
   const depth = scene.depthMap
-    ? `[2:v]scale=${size.width}:${size.height},format=gray${scene.parallax.invertDepth ? ',negate' : ''}[d]`
+    ? `[1:v]scale=${size.width}:${size.height},format=gray${scene.parallax.invertDepth ? ',negate' : ''}[d]`
     : `color=c=black:s=${size.width}x${size.height}:d=1,format=gray,geq=lum='255*(1-min(1,hypot((X-W/2)/(W/2),(Y-H/2)/(H/2))))'[d]`;
   return [
     `[0:v]${canvas},split=2[bgs][fgs]`,
@@ -108,11 +109,15 @@ export class HistoricalEngine implements GenerationEngine {
     const probe = await this.probeSource(source, signal);
     const problem = validateHistoricalScene(scene, probe);
     if (problem) throw new ProjectError('INVALID_SCENE', problem);
+    let depthInfo: { size: number; mtimeMs: number } | null = null;
     if (scene.depthMap) {
       const depth = await this.probeSource(scene.depthMap, signal).catch(() => null);
       if (!depth) throw new ProjectError('DEPTH_MISSING', 'The supplied depth map could not be read.');
       if (depth.width !== probe.width || depth.height !== probe.height)
         throw new ProjectError('DEPTH_MISMATCH', 'The depth map must have the same dimensions as the source image.');
+      const depthStat = await stat(scene.depthMap).catch(() => null);
+      if (!depthStat?.isFile()) throw new ProjectError('DEPTH_MISSING', 'The supplied depth map could not be read.');
+      depthInfo = { size: depthStat.size, mtimeMs: depthStat.mtimeMs };
     }
 
     const frames = frameCount(scene);
@@ -152,7 +157,10 @@ export class HistoricalEngine implements GenerationEngine {
         depthMap: scene.depthMap ?? 'radial-fallback',
         recipe: JSON.stringify({ preset, scene }),
       },
-      inputs: [{ path: source, size: info.size, mtimeMs: info.mtimeMs }],
+      inputs: [
+        { path: source, size: info.size, mtimeMs: info.mtimeMs },
+        ...(depthInfo && scene.depthMap ? [{ path: scene.depthMap, size: depthInfo.size, mtimeMs: depthInfo.mtimeMs }] : []),
+      ],
       outputSha256: sha256,
       recipe: `historical ${scene.mode} ${scene.aspect} ${scene.duration}s@${scene.fps}fps preset=${preset} zoom=${scene.camera.startZoom}->${scene.camera.endZoom} ${scene.camera.easing}`,
       attribution: 'Camera animation of the supplied still. The source image is unmodified.',

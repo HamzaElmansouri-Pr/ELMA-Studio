@@ -113,7 +113,9 @@ test('a supplied depth map replaces the radial fallback', () => {
     parallax: { strength: 0.4, invertDepth: true },
   });
   const filter = buildFilter(scene);
-  assert.match(filter, /\[2:v\]/);
+  // Input 0 is the still and input 1 is the depth map, so the map must be read from [1:v].
+  assert.match(filter, /\[1:v\]/);
+  assert.doesNotMatch(filter, /\[2:v\]/);
   assert.match(filter, /negate/);
   assert.doesNotMatch(filter, /geq=lum=/);
 });
