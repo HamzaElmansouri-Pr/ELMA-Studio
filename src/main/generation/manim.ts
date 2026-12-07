@@ -19,7 +19,9 @@ export const MANIM_TIMEOUT_MS = 15 * 60 * 1000;
 export const PROBE_TIMEOUT_MS = 10 * 1000;
 export const PROBE_MAX_OUTPUT = 4096;
 
-const script = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'scripts', 'animation', 'render.py');
+// The bundled main process is CommonJS (__dirname), while tests import this module as ESM.
+const here = typeof __dirname === 'string' ? __dirname : dirname(fileURLToPath(import.meta.url));
+const script = join(here, '..', '..', '..', 'scripts', 'animation', 'render.py');
 
 async function executable(path: string) {
   try { await access(path, constants.X_OK); return true; } catch { return false; }

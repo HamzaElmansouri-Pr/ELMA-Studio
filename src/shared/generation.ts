@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { MapSceneSchema, mapPresetIds } from './geographic.ts';
 import { AnimationSceneSchema, animationTemplates } from './animation-studio.ts';
+import { HistoricalSceneSchema, historicalPresetIds } from './historical.ts';
 
 const natural = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
-export const engineIds = ['voxcpm2', 'mapcast', 'manim'] as const;
+export const engineIds = ['voxcpm2', 'mapcast', 'manim', 'historical'] as const;
 export type EngineId = typeof engineIds[number];
 
 // A local engine is described by what it can do and what it needs, never by how it is invoked.
@@ -55,6 +56,14 @@ export const AnimationParametersSchema = z.strictObject({
 });
 export type AnimationParameters = z.infer<typeof AnimationParametersSchema>;
 
+export const HistoricalParametersSchema = z.strictObject({
+  preset: z.enum(historicalPresetIds),
+  scene: HistoricalSceneSchema,
+  // Absolute path of the still being animated. It is read, never written.
+  source: z.string().startsWith('/').max(4096),
+});
+export type HistoricalParameters = z.infer<typeof HistoricalParametersSchema>;
+
 export const GenerationRequestSchema = z.discriminatedUnion('engineId', [
   z.strictObject({
     engineId: z.literal('voxcpm2'),
@@ -70,6 +79,11 @@ export const GenerationRequestSchema = z.discriminatedUnion('engineId', [
     engineId: z.literal('manim'),
     text: z.string().trim().min(1).max(200),
     parameters: AnimationParametersSchema,
+  }),
+  z.strictObject({
+    engineId: z.literal('historical'),
+    text: z.string().trim().min(1).max(200),
+    parameters: HistoricalParametersSchema,
   }),
 ]);
 export type GenerationRequest = z.infer<typeof GenerationRequestSchema>;

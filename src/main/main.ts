@@ -18,6 +18,7 @@ import { GenerationQueue } from './generation/queue.ts';
 import { VoxcpmEngine, detectVoxcpm } from './generation/voxcpm.ts';
 import { MapcastEngine, detectMapcast } from './generation/mapcast.ts';
 import { ManimEngine, detectManim } from './generation/manim.ts';
+import { HistoricalEngine } from './generation/historical.ts';
 import { toSrt, toVtt } from '../shared/transcript.ts';
 import { writeFile, readFile } from 'node:fs/promises';
 import { parseSrt } from '../shared/text.ts';
@@ -34,7 +35,7 @@ const exports = new ExportService(() => projects.current());
 const transcriptions = new TranscriptionService();
 const shortsExports = new ShortsExportService(() => projects.current());
 const generationOutput = () => join(app.getPath('userData'), 'generated');
-const generations = new GenerationQueue({ voxcpm2: new VoxcpmEngine(generationOutput), mapcast: new MapcastEngine(generationOutput), manim: new ManimEngine(generationOutput) }, generationOutput);
+const generations = new GenerationQueue({ voxcpm2: new VoxcpmEngine(generationOutput), mapcast: new MapcastEngine(generationOutput), manim: new ManimEngine(generationOutput), historical: new HistoricalEngine(generationOutput) }, generationOutput);
 let previews: PreviewService | undefined;
 let window: BrowserWindow;
 let closing = false;
@@ -173,10 +174,13 @@ async function createWindow() {
     return result.canceled || !result.filePaths[0] ? null : result.filePaths[0];
   }, false);
   register(channels.startShortsExport, value => shortsExports.start(value));
+  // One engine's detection failing must not hide the others: each probe falls back to unavailable.
+  const attempt = async <T>(run: () => Promise<T>, fallback: T): Promise<T> => { try { return await run(); } catch { return fallback; } };
   register(channels.generationEngines, async () => {
-    const found = await detectVoxcpm();
-    const maps = await detectMapcast();
-    const animations = await detectManim();
+    const found = await attempt(detectVoxcpm, { python: null, model: null, version: null, detail: 'Voice engine detection failed.' });
+    const maps = await attempt(detectMapcast, { available: false, binary: null, version: null, detail: 'Mapcast detection failed.' });
+    const animations = await attempt(detectManim, { available: false, python: null, version: null, detail: 'Manim detection failed.' });
+    const stills = await attempt(() => new HistoricalEngine(generationOutput).status(), { status: 'unavailable' as const, version: null, detail: 'FFmpeg detection failed.' });
     return [{
       id: 'voxcpm2', label: 'VoxCPM2 voice', version: found.version,
       status: found.python && found.model ? 'available' : 'unavailable', detail: found.detail,
@@ -191,6 +195,11 @@ async function createWindow() {
       id: 'manim', label: 'Manim animations', version: animations.version,
       status: animations.available ? 'available' : 'unavailable', detail: animations.detail,
       capabilities: ['diagram-video', 'chart-video', 'timeline-video', 'math-video'],
+      resources: { device: 'cpu', modelBytes: null, memoryBytes: null },
+    }, {
+      id: 'historical', label: 'Historical photo animation', version: stills.version,
+      status: stills.status === 'available' ? 'available' : 'unavailable', detail: stills.detail,
+      capabilities: ['ken-burns', 'camera-pan', 'parallax', 'depth-map'],
       resources: { device: 'cpu', modelBytes: null, memoryBytes: null },
     }] satisfies EngineStatus[];
   }, false);

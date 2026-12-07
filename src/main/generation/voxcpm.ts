@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { access, constants, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ProjectError } from '../../shared/project.ts';
 import type { GenerationOutput, GenerationProvenance, GenerationRequest } from '../../shared/generation.ts';
 import { publishOutput } from './queue.ts';
@@ -23,7 +24,9 @@ const modelCandidates = () => [
   join(homedir(), '.local/share/elma/models/VoxCPM2'),
 ].filter(Boolean) as string[];
 
-const script = join(import.meta.dirname, '../../../scripts/voice/generate.py');
+// The bundled main process is CommonJS (__dirname), while tests import this module as ESM.
+const here = typeof __dirname === 'string' ? __dirname : dirname(fileURLToPath(import.meta.url));
+const script = join(here, '..', '..', '..', 'scripts', 'voice', 'generate.py');
 const TIMEOUT = 45 * 60 * 1000;
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 // Torch reserves a large virtual address space that has little to do with resident memory,
