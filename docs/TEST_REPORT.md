@@ -139,6 +139,25 @@ h264, 1920×1080, `30/1`, exactly 120 frames, 4.000 s, credit
 `Borders: Natural Earth (public domain)`. A decoded frame shows Morocco highlighted with
 its label and capital marker, Spain outlined, and Natural Earth borders.
 
+## Animation Studio acceptance
+
+`tests/animation-acceptance.test.ts` runs against the real Manim engine when
+`ELMA_ANIMATION_ACCEPTANCE=1` is set and skips otherwise. Result on this machine: 4/4 pass.
+
+| Check | Result |
+| --- | --- |
+| Detection | Manim `0.22.1` via the isolated venv |
+| Architecture diagram | 1920×1080 h264, distinct published file |
+| Math graph | 1920×1080 h264, distinct published file |
+| Historical timeline | 1920×1080 h264, distinct published file |
+| Import and exact-frame insertion | survives save and reopen, recipe intact |
+| Cancellation | engine terminated, no new file published |
+| Failure cleanup | no hidden temporary file remains |
+
+Each render was probed with `ffprobe -count_frames` and checked for codec, dimensions, frame
+count and duration. Measured CPU cost: about 19 s for the three 4 s scenes at 15 fps,
+including Manim start-up.
+
 ## Not covered
 
 - Hardware-accelerated decoding and presentation.

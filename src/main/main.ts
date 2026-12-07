@@ -17,6 +17,7 @@ import { ShortsExportService } from './shorts-export.ts';
 import { GenerationQueue } from './generation/queue.ts';
 import { VoxcpmEngine, detectVoxcpm } from './generation/voxcpm.ts';
 import { MapcastEngine, detectMapcast } from './generation/mapcast.ts';
+import { ManimEngine, detectManim } from './generation/manim.ts';
 import { toSrt, toVtt } from '../shared/transcript.ts';
 import { writeFile, readFile } from 'node:fs/promises';
 import { parseSrt } from '../shared/text.ts';
@@ -33,7 +34,7 @@ const exports = new ExportService(() => projects.current());
 const transcriptions = new TranscriptionService();
 const shortsExports = new ShortsExportService(() => projects.current());
 const generationOutput = () => join(app.getPath('userData'), 'generated');
-const generations = new GenerationQueue({ voxcpm2: new VoxcpmEngine(generationOutput), mapcast: new MapcastEngine(generationOutput) }, generationOutput);
+const generations = new GenerationQueue({ voxcpm2: new VoxcpmEngine(generationOutput), mapcast: new MapcastEngine(generationOutput), manim: new ManimEngine(generationOutput) }, generationOutput);
 let previews: PreviewService | undefined;
 let window: BrowserWindow;
 let closing = false;
@@ -175,6 +176,7 @@ async function createWindow() {
   register(channels.generationEngines, async () => {
     const found = await detectVoxcpm();
     const maps = await detectMapcast();
+    const animations = await detectManim();
     return [{
       id: 'voxcpm2', label: 'VoxCPM2 voice', version: found.version,
       status: found.python && found.model ? 'available' : 'unavailable', detail: found.detail,
@@ -184,6 +186,11 @@ async function createWindow() {
       id: 'mapcast', label: 'Mapcast geographic scenes', version: maps.version,
       status: maps.available ? 'available' : 'unavailable', detail: maps.detail,
       capabilities: ['map-video', 'map-still', 'data-map', 'camera-moves'],
+      resources: { device: 'cpu', modelBytes: null, memoryBytes: null },
+    }, {
+      id: 'manim', label: 'Manim animations', version: animations.version,
+      status: animations.available ? 'available' : 'unavailable', detail: animations.detail,
+      capabilities: ['diagram-video', 'chart-video', 'timeline-video', 'math-video'],
       resources: { device: 'cpu', modelBytes: null, memoryBytes: null },
     }] satisfies EngineStatus[];
   }, false);

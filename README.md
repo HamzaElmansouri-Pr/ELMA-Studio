@@ -123,6 +123,7 @@ The main process validates all mutations and owns the revision and write queue. 
 - [Shorts factory](docs/SHORTS.md)
 - [Local generation and Voice Studio](docs/GENERATION.md)
 - [Geographic Studio](docs/GEOGRAPHIC.md)
+- [Animation Studio](docs/ANIMATION.md)
 - [Consolidated v1.0 test report](docs/TEST_REPORT.md)
 - [Preview benchmark](docs/PREVIEW_BENCHMARK.md)
 - [MP4 export evidence](docs/EXPORT_INTEGRATION.md)

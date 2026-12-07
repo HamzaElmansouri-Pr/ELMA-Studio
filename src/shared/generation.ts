@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { MapSceneSchema, mapPresetIds } from './geographic.ts';
+import { AnimationSceneSchema, animationTemplates } from './animation-studio.ts';
 
 const natural = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
-export const engineIds = ['voxcpm2', 'mapcast'] as const;
+export const engineIds = ['voxcpm2', 'mapcast', 'manim'] as const;
 export type EngineId = typeof engineIds[number];
 
 // A local engine is described by what it can do and what it needs, never by how it is invoked.
@@ -48,6 +49,12 @@ export const MapParametersSchema = z.strictObject({
 });
 export type MapParameters = z.infer<typeof MapParametersSchema>;
 
+export const AnimationParametersSchema = z.strictObject({
+  template: z.enum(animationTemplates),
+  scene: AnimationSceneSchema,
+});
+export type AnimationParameters = z.infer<typeof AnimationParametersSchema>;
+
 export const GenerationRequestSchema = z.discriminatedUnion('engineId', [
   z.strictObject({
     engineId: z.literal('voxcpm2'),
@@ -58,6 +65,11 @@ export const GenerationRequestSchema = z.discriminatedUnion('engineId', [
     engineId: z.literal('mapcast'),
     text: z.string().trim().min(1).max(200),
     parameters: MapParametersSchema,
+  }),
+  z.strictObject({
+    engineId: z.literal('manim'),
+    text: z.string().trim().min(1).max(200),
+    parameters: AnimationParametersSchema,
   }),
 ]);
 export type GenerationRequest = z.infer<typeof GenerationRequestSchema>;
