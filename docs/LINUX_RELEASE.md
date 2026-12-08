@@ -1,6 +1,7 @@
 # Linux Mint release candidate
 
-Version: 1.0.0-rc.1, x86-64. GUI release acceptance is pending.
+Version: 1.0.0-rc.1, x86-64. Packaged GUI acceptance passed on 2026-12-08; see
+[Packaged acceptance](#packaged-acceptance).
 
 ## Host requirements and first run
 
@@ -60,6 +61,53 @@ node node_modules/electron-builder/cli.js --linux AppImage --x64 --publish never
 
 This documents a reproducible procedure, not a byte-identical-build guarantee.
 Generated packages, caches, test media and outputs are ignored by Git.
+
+## Packaged acceptance
+
+`scripts/release-acceptance/packaged-smoke.mjs` launches the built AppImage and attaches
+over the Chrome DevTools Protocol. The other acceptance drivers replace the Electron main
+process, which a sealed AppImage does not allow, so this one drives the running window.
+
+Result on 2026-12-08, artifact `ELMA-Studio-1.0.0-rc.1-x86_64.AppImage`:
+
+- Renderer loaded from `file://…/renderer/index.html`, so no development server is involved.
+- Project creation through the real dialog form.
+- Opening Maps, Animate, Photos and Voice left exactly one studio panel mounted.
+- Engine status reported without an error banner: `mapcast`, `manim` and `historical`
+  available, `voxcpm2` unavailable.
+- Window close exited the process naturally with code 0 and no signal; forced termination
+  would have been reported as a failure.
+
+Import, timeline editing, save, reopen and export are covered by the unpackaged desktop
+smokes (`npm run test:desktop`, `npm run test:export-desktop`), which exercise the same
+bundled code. They cannot run against the AppImage because import and export open native
+file dialogs that cannot be stubbed from outside the packaged process.
+
+## Optional engines
+
+An unavailable engine never blocks startup. Each studio reports its own status and the
+editor stays usable without any of them.
+
+| Engine | Requirement | Packaged status |
+| --- | --- | --- |
+| Historical Photo Studio | FFmpeg only | available |
+| Geographic Studio | pinned `mapcast` 0.1.1 | available when installed |
+| Animation Studio | Manim venv plus the bundled `render.py` | available when installed |
+| Voice Studio | VoxCPM2 weights | unavailable unless installed |
+
+The Manim templates ship as an unpacked resource at `resources/animation/`, because the
+renderer bundle lives inside `app.asar` and Python cannot read from it. No model weights
+are packaged.
+
+## Known limitations
+
+- Voice Studio needs a separate VoxCPM2 installation and roughly 4.6 GB of weights; it is
+  not bundled and ELMA never downloads it.
+- Arabic and Moroccan Darija text rendering is unverified for the Manim templates.
+- Mapcast scenes that need online map tiles require network access; ELMA does not fetch
+  them silently.
+- The AppImage bundles Electron and the application only, not FFmpeg or fonts.
+- Export cancellation is not covered by an automated packaged test.
 
 ## Notices
 

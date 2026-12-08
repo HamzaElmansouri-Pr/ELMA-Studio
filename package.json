@@ -79,6 +79,13 @@
       {
         "from": "build/THIRD_PARTY_NOTICES.txt",
         "to": "THIRD_PARTY_NOTICES.txt"
+      },
+      {
+        "from": "scripts/animation",
+        "to": "animation",
+        "filter": [
+          "**/*.py"
+        ]
       }
     ]
   },
