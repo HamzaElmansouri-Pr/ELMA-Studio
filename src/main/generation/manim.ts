@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { access, constants, readdir, rm, stat } from 'node:fs/promises';
+import { access, constants, readdir, rm, rmdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,6 +65,10 @@ export async function sweepWork(root: string, runId: string) {
   try { entries = await readdir(root); } catch { return; }
   const prefix = `elma-manim-${runId}-`;
   await Promise.all(entries.filter(name => name.startsWith(prefix)).map(name => rm(join(root, name), { recursive: true, force: true })));
+  // The work root itself is scratch, not output. Remove it once this run left it empty so the
+  // media directory does not accumulate a hidden folder; rmdir refuses a non-empty root, so a
+  // concurrent run's directories are never destroyed.
+  await rmdir(root).catch(() => undefined);
 }
 
 export interface ManimDetection {
