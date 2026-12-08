@@ -237,6 +237,9 @@ export function deriveShort(project: Project, timelineId: string, edit: ShortEdi
     if (compare(right, left) <= 0) continue;
     const shift = subtract(left, clip.start);
     const next: Clip = { ...clip, start: subtract(left, start), duration: subtract(right, left), sourceIn: add(clip.sourceIn, shift) };
+    // Text has no source media: a rebased in-point would be meaningless and the project
+    // validator rejects text clips with a non-zero source in-point.
+    if (next.source.kind === 'text') next.sourceIn = zero;
     // A dissolve peer outside the range cannot be referenced; drop the transition instead of failing.
     if (next.videoIn?.kind === 'dissolve') {
       const peer = timeline.clips[next.videoIn.fromClipId];

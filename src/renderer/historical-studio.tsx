@@ -68,7 +68,7 @@ export function HistoricalStudio({ session, busy, playhead, onEdit, onRefresh, o
   const frames = frameCount(scene);
   const frame = cameraAt(scene.camera, Math.round(scrub * (frames - 1)), frames);
   const dimensions = asset
-    ? (Object.values(asset.derived) as { width?: number | null; height?: number | null }[]).find(stream => stream.width && stream.height) ?? null
+    ? asset.streams.find(stream => stream.kind === 'video' && stream.width && stream.height) ?? null
     : null;
   const problem = validateHistoricalScene(scene, dimensions ? { width: dimensions.width!, height: dimensions.height! } : null);
   const available = engine?.status === 'available';
