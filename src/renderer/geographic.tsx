@@ -4,6 +4,7 @@ import type { Operation } from '../domain/commands.ts';
 import { mapPresets, mapPresetIds, MapSceneSchema } from '../shared/geographic.ts';
 import type { MapHighlight, MapPresetId, MapScene } from '../shared/geographic.ts';
 import type { EngineStatus, GenerationJob, GenerationQueue } from '../shared/generation.ts';
+import { GenerationStatus } from './generation-status.tsx';
 import { frameTime } from '../shared/time.ts';
 
 interface Props {
@@ -176,8 +177,7 @@ export function GeographicStudio({ session, busy, playhead, onEdit, onRefresh, o
         <button onClick={loadFromAsset} disabled={busy}>Restore saved scene</button>
       </div>
       {job && <div className="voice-job" role="status">
-        <span>{job.status} · {job.phase} · {Math.round(job.progress)}%</span>
-        {job.error && <em role="alert">{job.error}</em>}
+        <GenerationStatus job={job} />
         {job.output && <span>{job.output.kind} · {job.output.width}×{job.output.height}{job.output.frames ? ` · ${job.output.frames} frames` : ''} · {(job.output.bytes / 1024).toFixed(0)} KiB</span>}
         {job.provenance?.attribution && <span className="transcript-hint">Credit: {job.provenance.attribution}</span>}
       </div>}

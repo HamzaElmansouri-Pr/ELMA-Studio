@@ -596,6 +596,15 @@ label {
   color:#343c49;
   margin:0 12px;
 }
+.generation-status {
+  display:flex;
+  gap:6px;
+  align-items:baseline;
+  flex-wrap:wrap;
+}
+.generation-status.succeeded strong { color:#15803d; }
+.generation-status.failed strong, .generation-status.cancelled strong { color:#c2410c; }
+.generation-status em { font-style:normal; color:#b91c1c; }
 .error-banner {
   display:flex;
   align-items:center;

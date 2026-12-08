@@ -5,6 +5,7 @@ import {
   type HistoricalAspect, type HistoricalEasing, type HistoricalMode, type HistoricalPresetId, type HistoricalScene,
 } from '../shared/historical.ts';
 import type { GenerationJob } from '../shared/generation.ts';
+import { GenerationStatus } from './generation-status.tsx';
 import type { ProjectSession } from '../shared/project.ts';
 import { frameTime } from '../shared/time.ts';
 import type { Operation } from '../domain/commands.ts';
@@ -251,8 +252,7 @@ export function HistoricalStudio({ session, busy, playhead, onEdit, onRefresh, o
 
       {job && (
         <div className="job">
-          <span>{job.phase} · {job.progress}%</span>
-          {job.error && <span className="error">{job.error}</span>}
+          <GenerationStatus job={job} />
           {job.output && <span>{job.output.width}×{job.output.height} · {job.output.frames} frames</span>}
           {job.status === 'succeeded' && (
             <div className="row">
