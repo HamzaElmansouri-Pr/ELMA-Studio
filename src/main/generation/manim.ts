@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { access, constants, readdir, rm, rmdir, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +22,13 @@ export const PROBE_MAX_OUTPUT = 4096;
 
 // The bundled main process is CommonJS (__dirname), while tests import this module as ESM.
 const here = typeof __dirname === 'string' ? __dirname : dirname(fileURLToPath(import.meta.url));
-const script = join(here, '..', '..', '..', 'scripts', 'animation', 'render.py');
+// A packaged AppImage keeps the renderer bundle in app.asar but ships the Python templates as an
+// unpacked resource, so the development path is only correct when running from the repository.
+const scriptCandidates = [
+  ...(typeof process.resourcesPath === 'string' ? [join(process.resourcesPath, 'animation', 'render.py')] : []),
+  join(here, '..', '..', '..', 'scripts', 'animation', 'render.py'),
+];
+const script = scriptCandidates.find(candidate => existsSync(candidate)) ?? scriptCandidates[scriptCandidates.length - 1];
 
 async function executable(path: string) {
   try { await access(path, constants.X_OK); return true; } catch { return false; }
