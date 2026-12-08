@@ -4,6 +4,7 @@ import {
   animationTemplates, validateAnimationScene, type AnimationPreset, type AnimationScene, type AnimationTemplate,
 } from '../shared/animation-studio.ts';
 import type { GenerationJob, GenerationQueue } from '../shared/generation.ts';
+import { GenerationStatus } from './generation-status.tsx';
 import type { ProjectSession } from '../shared/project.ts';
 import type { Operation } from '../domain/commands.ts';
 import { frameTime } from '../shared/time.ts';
@@ -210,8 +211,7 @@ export function AnimationStudio({ session, busy, playhead, onEdit, onRefresh, on
 
       {job && (
         <div className="job">
-          <span>{job.phase} · {job.progress}%</span>
-          {job.error && <span className="error">{job.error}</span>}
+          <GenerationStatus job={job} />
           {job.output && <span>{job.output.width}×{job.output.height} · {job.output.frames} frames</span>}
           {job.status === 'succeeded' && (
             <div className="row">

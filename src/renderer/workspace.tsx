@@ -95,6 +95,21 @@ export function Workspace() {
   const [geographicOpen, setGeographicOpen] = useState(false);
   const [animationOpen, setAnimationOpen] = useState(false);
   const [historicalOpen, setHistoricalOpen] = useState(false);
+  // Every studio shares the right-hand column, so opening one closes the rest instead of
+  // stacking panels that squeeze each other out of view.
+  const panels = {
+    transcript: [transcriptOpen, setTranscriptOpen],
+    shorts: [shortsOpen, setShortsOpen],
+    voice: [voiceOpen, setVoiceOpen],
+    geographic: [geographicOpen, setGeographicOpen],
+    animation: [animationOpen, setAnimationOpen],
+    historical: [historicalOpen, setHistoricalOpen],
+  } as const;
+  const togglePanel = (name: keyof typeof panels) => {
+    const opening = !panels[name][0];
+    for (const [open, set] of Object.values(panels)) if (open) set(false);
+    if (opening) panels[name][1](true);
+  };
   const grid = useRef<HTMLDivElement>(null);
   const [workspaceWidth, setWorkspaceWidth] = useState(1400);
   const [workspaceHeight, setWorkspaceHeight] = useState(800);
@@ -211,13 +226,13 @@ export function Workspace() {
       <div className="project-actions">
         <button onClick={() => setCreating(true)} disabled={busy}><Icon kind="plus"/>New project</button>
         <button onClick={() => void action(() => window.elma.openProject(), 'Project opened')} disabled={busy}><Icon kind="folder"/>Open</button>
-        <button onClick={() => setTranscriptOpen(open => !open)} disabled={!project} aria-pressed={transcriptOpen}>Transcript</button>
-        <button onClick={() => setShortsOpen(open => !open)} disabled={!project} aria-pressed={shortsOpen}>Shorts</button>
-        <button onClick={() => setVoiceOpen(open => !open)} disabled={!project} aria-pressed={voiceOpen}>Voice</button>
-        <button onClick={() => setGeographicOpen(open => !open)} disabled={!project} aria-pressed={geographicOpen}>Maps</button>
-        <button onClick={() => setAnimationOpen(open => !open)} disabled={!project} aria-pressed={animationOpen}>Animate</button>
-        <button onClick={() => setHistoricalOpen(open => !open)} disabled={!project} aria-pressed={historicalOpen}>Photos</button>
-        <button className="primary" onClick={() => void action(async () => (await save())!, 'Project saved')} disabled={busy || !project}><Icon kind="save"/>{busy ? 'Working…' : 'Save project'}</button>
+        <button onClick={() => togglePanel('transcript')} disabled={!project} aria-pressed={transcriptOpen}>Transcript</button>
+        <button onClick={() => togglePanel('shorts')} disabled={!project} aria-pressed={shortsOpen}>Shorts</button>
+        <button onClick={() => togglePanel('voice')} disabled={!project} aria-pressed={voiceOpen}>Voice</button>
+        <button onClick={() => togglePanel('geographic')} disabled={!project} aria-pressed={geographicOpen}>Maps</button>
+        <button onClick={() => togglePanel('animation')} disabled={!project} aria-pressed={animationOpen}>Animate</button>
+        <button onClick={() => togglePanel('historical')} disabled={!project} aria-pressed={historicalOpen}>Photos</button>
+        <button className="primary" onClick={() => void action(async () => (await save())!, 'Project saved')} disabled={busy || !project || !dirty} title={project && !dirty ? 'No unsaved changes' : undefined}><Icon kind="save"/>{busy ? 'Working…' : 'Save project'}</button>
         <ExportVideo session={session} draftChanged={Boolean(changed)}/>
       </div>
     </header>
