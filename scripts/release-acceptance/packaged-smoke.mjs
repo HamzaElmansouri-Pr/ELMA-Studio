@@ -24,6 +24,15 @@ let log = '';
 child.stdout.on('data', chunk => { log += chunk; });
 child.stderr.on('data', chunk => { log += chunk; });
 
+// Registered before anything else so an early exit is never missed: the process can die while the
+// debugging target is still being discovered, and that must be reported rather than hung on.
+let exited = null;
+const exitPromise = new Promise(resolve => {
+  child.once('exit', (code, signal) => { exited = { code, signal }; resolve(exited); });
+  child.once('error', error => { exited = { code: null, signal: null, error: error.message }; resolve(exited); });
+});
+const waitForExit = ms => Promise.race([exitPromise, pause(ms).then(() => null)]);
+
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const check = (value, message) => { if (!value) throw Error(message); };
 
@@ -107,15 +116,23 @@ try {
 
   await js('window.close()');
 } finally {
-  socket.close();
-  // A clean shutdown is the window closing, not a signal: the AppImage runtime does not forward
-  // SIGTERM to the Electron child, so a signal would prove nothing about the application.
-  const closed = await new Promise(resolve => {
-    const timer = setTimeout(() => resolve('timeout'), 15000);
-    child.once('exit', code => { clearTimeout(timer); resolve(code); });
-    child.kill('SIGTERM');
-  });
-  console.log('PACKAGED EXIT', closed);
+  try { socket.close(); } catch { /* the socket is already gone after an early exit */ }
+  // Shutdown must be the application closing itself. A signal is only timeout cleanup and is
+  // reported as a failure, because it proves nothing about how the application exits.
+  let forced = null;
+  let result = exited ?? await waitForExit(20000);
+  if (!result) {
+    forced = 'SIGTERM';
+    try { child.kill('SIGTERM'); } catch { /* already gone */ }
+    result = await waitForExit(10000);
+  }
+  if (!result) {
+    forced = 'SIGKILL';
+    try { child.kill('SIGKILL'); } catch { /* already gone */ }
+    result = await waitForExit(5000);
+  }
+  const code = result?.code ?? null;
+  console.log('PACKAGED EXIT', JSON.stringify({ code, signal: result?.signal ?? null, forced }));
   if (log.trim()) console.log('PACKAGED LOG', log.trim().split('\n').slice(-6).join(' | '));
-  if (closed !== 0) process.exitCode = 1;
+  if (forced || code !== 0) process.exitCode = 1;
 }

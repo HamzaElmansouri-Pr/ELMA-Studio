@@ -75,7 +75,8 @@ Result on 2026-12-08, artifact `ELMA-Studio-1.0.0-rc.1-x86_64.AppImage`:
 - Opening Maps, Animate, Photos and Voice left exactly one studio panel mounted.
 - Engine status reported without an error banner: `mapcast`, `manim` and `historical`
   available, `voxcpm2` unavailable.
-- Window close exited the process with code 0.
+- Window close exited the process naturally with code 0 and no signal; forced termination
+  would have been reported as a failure.
 
 Import, timeline editing, save, reopen and export are covered by the unpackaged desktop
 smokes (`npm run test:desktop`, `npm run test:export-desktop`), which exercise the same
