@@ -19,10 +19,6 @@ export const MANIM_TIMEOUT_MS = 15 * 60 * 1000;
 export const PROBE_TIMEOUT_MS = 10 * 1000;
 export const PROBE_MAX_OUTPUT = 4096;
 
-// The bundled main process is CommonJS (__dirname), while tests import this module as ESM.
-const here = typeof __dirname === 'string' ? __dirname : dirname(fileURLToPath(import.meta.url));
-const script = join(here, '..', '..', '..', 'scripts', 'animation', 'render.py');
-
 async function executable(path: string) {
   try { await access(path, constants.X_OK); return true; } catch { return false; }
 }
@@ -97,7 +93,11 @@ async function hashFile(path: string) {
 
 export class ManimEngine implements GenerationEngine {
   private directory: () => string;
-  constructor(directory: () => string) { this.directory = directory; }
+  private script: string;
+  constructor(directory: () => string, root = join(dirname(fileURLToPath(import.meta.url)), '../../..')) {
+    this.directory = directory;
+    this.script = join(root, 'scripts', 'animation', 'render.py');
+  }
 
   async status() {
     const found = await detectManim();
@@ -152,7 +152,7 @@ export class ManimEngine implements GenerationEngine {
   private run(python: string, temporary: string, payload: string, signal: AbortSignal, onProgress: (phase: string, progress: number) => void, workRoot: string) {
     return new Promise<void>((resolve, reject) => {
       if (signal.aborted) { reject(new ProjectError('CANCELLED', 'The animation render was cancelled.')); return; }
-      const child = spawn(python, [script], {
+      const child = spawn(python, ['-B', this.script], {
         stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: true,
         // The renderer keeps every scratch directory under this root, so the parent can sweep
         // a killed run without guessing at paths.

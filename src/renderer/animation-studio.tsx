@@ -5,14 +5,10 @@ import {
 } from '../shared/animation-studio.ts';
 import type { GenerationJob, GenerationQueue } from '../shared/generation.ts';
 import { GenerationStatus } from './generation-status.tsx';
-import type { ProjectSession } from '../shared/project.ts';
-import type { Operation } from '../domain/commands.ts';
-import { frameTime } from '../shared/time.ts';
 
 interface Props {
-  session: ProjectSession | null; busy: boolean; playhead: number;
-  onEdit: (operation: Operation) => Promise<boolean>;
-  onRefresh: () => Promise<void>;
+  busy: boolean;
+  onUse: (jobId: string, path: string, insert: boolean) => Promise<void>;
   onClose: () => void; onMessage: (message: string) => void; onError: (message: string | null) => void;
 }
 
@@ -29,7 +25,7 @@ const starters: Record<AnimationTemplate, Partial<AnimationScene>> = {
   process: { title: 'Sample process', nodes: [{ label: 'Collect' }, { label: 'Prepare' }, { label: 'Measure' }, { label: 'Report' }], edges: [{ from: 0, to: 1 }, { from: 1, to: 2 }, { from: 2, to: 3 }] },
 };
 
-export function AnimationStudio({ session, busy, playhead, onEdit, onRefresh, onClose, onMessage, onError }: Props) {
+export function AnimationStudio({ busy, onUse, onClose, onMessage, onError }: Props) {
   const [template, setTemplate] = useState<AnimationTemplate>('architecture');
   const [scene, setScene] = useState<AnimationScene>(() => AnimationSceneSchema.parse({ ...starters.architecture }));
   const [job, setJob] = useState<GenerationJob | null>(null);
@@ -55,60 +51,44 @@ export function AnimationStudio({ session, busy, playhead, onEdit, onRefresh, on
     return () => clearInterval(timer);
   }, [job]);
 
-  const problem = useMemo(() => validateAnimationScene(template, scene), [template, scene]);
+  const parsed = useMemo(() => AnimationSceneSchema.safeParse(scene), [scene]);
+  const problem = parsed.success ? validateAnimationScene(template, parsed.data)
+    : `${parsed.error.issues[0].path.join('.')}: ${parsed.error.issues[0].message}`;
+  const rendering = job?.status === 'queued' || job?.status === 'running';
   const available = engine?.status === 'available';
 
   function pick(next: AnimationTemplate) {
     setTemplate(next);
-    setScene(AnimationSceneSchema.parse({ ...starters[next], preset: scene.preset, aspect: scene.aspect, duration: scene.duration, fps: scene.fps }));
+    setScene({ ...AnimationSceneSchema.parse(starters[next]), preset: scene.preset, aspect: scene.aspect, duration: scene.duration, fps: scene.fps });
     setJob(null);
   }
 
   function patch(values: Partial<AnimationScene>) {
-    setScene(current => AnimationSceneSchema.parse({ ...current, ...values }));
+    setScene(current => ({ ...current, ...values }));
   }
 
   async function generate() {
     onError(null);
-    if (problem) { onError(problem); return; }
-    const result = await window.elma.startGeneration({ engineId: 'manim', text: scene.title || animationTemplateLabels[template], parameters: { template, scene } });
+    if (!parsed.success || problem) { onError(problem); return; }
+    const result = await window.elma.startGeneration({ engineId: 'manim', text: parsed.data.title || animationTemplateLabels[template], parameters: { template, scene: parsed.data } });
     if (!result.ok) { onError(result.error.message); return; }
     setJob(result.value);
     onMessage('Animation queued');
   }
 
-  async function accept() {
-    if (!job?.output) return;
-    const result = await window.elma.importGeneration({ sessionId: session!.sessionId, expectedRevision: session!.project.revision, jobId: job.id });
-    if (!result.ok) { onError(result.error.message); return; }
-    await onRefresh();
-    onMessage('Animation imported into the media library');
-  }
-
-  async function insert() {
-    if (!job?.output || !session) return;
-    const asset = Object.values(session.project.mediaAssets).find(entry => entry.locator.path === job.output!.path);
-    if (!asset) { onError('Import the animation before inserting it.'); return; }
-    const timeline = session.project.timelines[session.project.activeTimelineId];
-    const track = timeline.trackIds.map(id => timeline.tracks[id]).find(entry => entry.kind === 'video');
-    if (!track) { onError('Add a video track first.'); return; }
-    const ok = await onEdit({ type: 'addClip', assetId: asset.id, trackKind: 'video', trackId: track.id, start: frameTime(playhead, session.project.settings.fps) });
-    if (ok) onMessage('Animation inserted at the playhead');
-  }
-
   return (
-    <section className="animation-studio" aria-label="Animation studio">
+    <section className="panel animation-studio" aria-label="Animation studio">
       <header>
         <h2>Animation Studio</h2>
         <span className={available ? 'engine-ok' : 'engine-missing'}>
-          {available ? `Manim ${engine?.version}` : 'Manim not installed'}
+          {available ? `Manim ${engine?.version}` : engine ? 'Manim unavailable' : 'Checking Manim…'}
         </span>
         <button onClick={onClose} aria-label="Close animation studio">×</button>
       </header>
       {!available && <p className="hint">{engine?.detail}</p>}
 
       <label>Template
-        <select value={template} onChange={event => pick(event.target.value as AnimationTemplate)}>
+        <select disabled={rendering} value={template} onChange={event => pick(event.target.value as AnimationTemplate)}>
           {animationTemplates.map(id => <option key={id} value={id}>{animationTemplateLabels[id]}</option>)}
         </select>
       </label>
@@ -143,7 +123,8 @@ export function AnimationStudio({ session, busy, playhead, onEdit, onRefresh, on
             <div className="row" key={index}>
               <input value={node.label} maxLength={60} aria-label={`Node ${index + 1} label`}
                 onChange={event => patch({ nodes: scene.nodes.map((entry, at) => at === index ? { ...entry, label: event.target.value } : entry) })}/>
-              <button disabled={scene.nodes.length <= 2} onClick={() => patch({ nodes: scene.nodes.filter((_, at) => at !== index), edges: scene.edges.filter(edge => edge.from !== index && edge.to !== index) })}>Remove</button>
+              <button disabled={scene.nodes.length <= 2} onClick={() => patch({ nodes: scene.nodes.filter((_, at) => at !== index), edges: scene.edges.filter(edge => edge.from !== index && edge.to !== index)
+                  .map(edge => ({ ...edge, from: edge.from > index ? edge.from - 1 : edge.from, to: edge.to > index ? edge.to - 1 : edge.to })) })}>Remove</button>
             </div>
           ))}
           <button disabled={scene.nodes.length >= 12} onClick={() => patch({ nodes: [...scene.nodes, { label: `Node ${scene.nodes.length + 1}` }] })}>Add node</button>
@@ -203,8 +184,8 @@ export function AnimationStudio({ session, busy, playhead, onEdit, onRefresh, on
       {problem && <p className="hint">{problem}</p>}
 
       <div className="row">
-        <button className="primary" disabled={busy || !available || Boolean(problem) || (job !== null && job.status === 'running')} onClick={() => void generate()}>Generate MP4</button>
-        {job && (job.status === 'queued' || job.status === 'running') && (
+        <button className="primary" disabled={busy || !available || Boolean(problem) || rendering} onClick={() => void generate()}>Generate MP4</button>
+        {job && rendering && (
           <button onClick={() => void window.elma.cancelGeneration({ jobId: job.id })}>Cancel</button>
         )}
       </div>
@@ -213,10 +194,10 @@ export function AnimationStudio({ session, busy, playhead, onEdit, onRefresh, on
         <div className="job">
           <GenerationStatus job={job} />
           {job.output && <span>{job.output.width}×{job.output.height} · {job.output.frames} frames</span>}
-          {job.status === 'succeeded' && (
+          {job.status === 'succeeded' && job.output && (
             <div className="row">
-              <button onClick={() => void accept()}>Import</button>
-              <button onClick={() => void insert()}>Insert at playhead</button>
+              <button disabled={busy} onClick={() => void onUse(job.id, job.output!.path, false)}>Import</button>
+              <button className="primary" disabled={busy} onClick={() => void onUse(job.id, job.output!.path, true)}>Insert at playhead</button>
             </div>
           )}
         </div>

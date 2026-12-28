@@ -164,6 +164,37 @@ svg {
 .workspace.historical-open {
   grid-template-columns:var(--left) 7px minmax(320px,1fr) 7px var(--right) 7px minmax(300px,380px);
 }
+.workspace.animation-open {
+  grid-template-columns:var(--left) 7px minmax(320px,1fr) 7px var(--right) 7px minmax(300px,380px);
+}
+.panel.animation-studio {
+  background:#191c22;
+  border:1px solid #30353e;
+  border-radius:5px;
+  overflow:auto;
+  min-width:0;
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  padding:8px 10px 12px;
+}
+.panel.animation-studio header { display:flex; align-items:center; gap:8px; }
+.panel.animation-studio header h2 { font-size:12px; margin:0; flex:1; }
+.panel.animation-studio header button { background:none; border:none; color:#9aa3b2; font-size:16px; cursor:pointer; line-height:1; }
+.panel.animation-studio label { display:flex; flex-direction:column; gap:3px; font-size:11px; color:#9aa3b2; }
+.panel.animation-studio input, .panel.animation-studio select { background:#12151a; border:1px solid #30353e; color:#e6e9ef; border-radius:5px; padding:4px 6px; font-size:12px; font-family:inherit; }
+.animation-studio > * { flex-shrink:0; }
+.animation-studio fieldset { min-width:0; border:1px solid #30353e; border-radius:5px; }
+.animation-studio .row { display:flex; gap:6px; margin:4px 0; align-items:center; }
+.animation-studio .row > :is(input,label) { flex:1; min-width:0; }
+.animation-studio .job { display:grid; gap:5px; overflow-wrap:anywhere; }
+.animation-studio .engine-ok, .animation-studio .succeeded strong { color:#8bcfa4; }
+.animation-studio .hint, .animation-studio .generation-status em { color:#ffc394; }
+@media(max-width:1350px) {
+  .workspace.animation-open { grid-template-columns:minmax(180px, min(var(--left), 24vw)) 7px minmax(280px,1fr) 7px minmax(300px,360px); }
+  .animation-open > :is(.inspector, [aria-label="Resize inspector"]) { display:none; }
+}
 .panel.shorts { display:flex; flex-direction:column; min-height:0; }
 .panel.voice { display:flex; flex-direction:column; min-height:0; }
 .voice-body { display:flex; flex-direction:column; gap:8px; min-height:0; overflow:auto; padding:8px 10px 12px; }

@@ -35,7 +35,9 @@ const exports = new ExportService(() => projects.current());
 const transcriptions = new TranscriptionService();
 const shortsExports = new ShortsExportService(() => projects.current());
 const generationOutput = () => join(app.getPath('userData'), 'generated');
-const generations = new GenerationQueue({ voxcpm2: new VoxcpmEngine(generationOutput), mapcast: new MapcastEngine(generationOutput), manim: new ManimEngine(generationOutput), historical: new HistoricalEngine(generationOutput) }, generationOutput);
+// Python needs real files outside the packaged app.asar archive.
+const animationRoot = app.isPackaged ? process.resourcesPath : join(__dirname, '../..');
+const generations = new GenerationQueue({ voxcpm2: new VoxcpmEngine(generationOutput), mapcast: new MapcastEngine(generationOutput), manim: new ManimEngine(generationOutput, animationRoot), historical: new HistoricalEngine(generationOutput) }, generationOutput);
 let previews: PreviewService | undefined;
 let window: BrowserWindow;
 let closing = false;
@@ -44,7 +46,10 @@ app.setName('ELMA Studio');
 // Serialize dialog-backed transitions too, so New/Open cannot race a Save dialog.
 let commands: Promise<unknown> = Promise.resolve();
 const devUrl = process.env.ELMA_DEV_URL;
-if (process.argv.includes('--software-video')) { app.disableHardwareAcceleration(); app.commandLine.appendSwitch('disable-accelerated-video-decode'); }
+// Linux GPU buffer imports can crash Chromium's decoder even for valid H.264.
+const softwareVideo = process.argv.includes('--software-video');
+if (softwareVideo) app.disableHardwareAcceleration();
+if (softwareVideo || process.platform === 'linux') app.commandLine.appendSwitch('disable-accelerated-video-decode');
 async function discardChanges() {
   if (!projects.current()?.dirty && !draftDirty) return true;
   const choice = await dialog.showMessageBox(window, { type: 'question', title: 'Unsaved project',

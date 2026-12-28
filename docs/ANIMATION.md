@@ -54,12 +54,13 @@ visually consistent instead of each inventing its own colours.
 
 ## Workflow
 
-1. Pick a template; the panel opens with a valid starter scene.
+1. Open or create a project and choose **Animate**. Each template opens with an editable starter scene.
 2. Edit title, subtitle, style, aspect, duration and FPS, plus the template's own fields.
 3. **Generate MP4** queues the render; progress and cancellation are shown inline.
-4. **Import** adds the result to the media library with provenance.
-5. **Insert at playhead** places it through the ordinary `addClip` command, so the edit is
-   revision-checked and undoable.
+4. Move the playhead to an empty spot on the first unlocked video track. **Insert at playhead**
+   imports the render and places it with the revision-checked, undoable `addClip` command.
+   A new timeline gets default tracks automatically. Undo leaves the render in the library.
+5. To keep the render in the library without placing it, choose **Import** instead.
 
 Regeneration always publishes a new file; the previous output is never replaced.
 
@@ -114,6 +115,9 @@ font stack provides and may render incorrectly.
 - No music, depth estimation or advanced video generation.
 
 ## Verification
+
+After `npm run build`, run `npm run test:animation-desktop` with a display and local Manim
+to check rendering, automatic import, insertion, default playback and undo in Electron.
 
 `tests/animation-acceptance.test.ts` runs against the real engine when
 `ELMA_ANIMATION_ACCEPTANCE=1` is set and skips otherwise. See

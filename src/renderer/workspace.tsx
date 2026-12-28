@@ -1,3 +1,4 @@
+import { frameTime } from '../shared/time.ts';
 import { MarkerDetails } from './markers.tsx';
 import { ExportVideo } from './export.tsx';
 import { useEffect, useRef, useState } from 'react';
@@ -164,15 +165,42 @@ export function Workspace() {
     const result = await window.elma.current();
     if (result.ok) receive(result.value);
   }
-  async function edit(operation: Operation) {
-    if (!session || busy) return false;
+  async function edit(operation: Operation, base = session) {
+    if (!base || busy) return false;
     setBusy(true); setError(null);
     try {
-      const result = await window.elma.edit({ sessionId: session.sessionId, command: { id: crypto.randomUUID(), projectId: session.project.id,
-        expectedRevision: session.project.revision, origin: 'ui', intent: operation.type, operation } });
+      const result = await window.elma.edit({ sessionId: base.sessionId, command: { id: crypto.randomUUID(), projectId: base.project.id,
+        expectedRevision: base.project.revision, origin: 'ui', intent: operation.type, operation } });
       if (!result.ok) throw Error(result.error.message);
       setSession(result.value); setMessage('Timeline updated'); return true;
     } catch (error) { setError(error instanceof Error ? error.message : String(error)); return false; }
+    finally { setBusy(false); }
+  }
+  async function useAnimation(jobId: string, path: string, insert: boolean) {
+    if (!session || busy) return;
+    setBusy(true); setError(null);
+    try {
+      let base = session;
+      const findAsset = () => Object.values(base.project.mediaAssets).find(asset => asset.locator.path === path);
+      if (!findAsset()) {
+        const result = await window.elma.importGeneration({ sessionId: session.sessionId, expectedRevision: session.project.revision, jobId });
+        if (!result.ok) throw Error(result.error.message);
+        base = result.value.session;
+        setSession(base);
+        if (result.value.issues.length) throw Error(result.value.issues[0].message);
+      }
+      const asset = findAsset();
+      if (!asset) throw Error('The animation could not be imported.');
+      setMessage('Animation imported into the media library');
+      if (!insert) return;
+      const timeline = base.project.timelines[base.project.activeTimelineId];
+      const track = timeline.trackIds.map(id => timeline.tracks[id]).find(entry => entry.kind === 'video' && !entry.locked);
+      // addClip creates the default tracks on an empty timeline.
+      if (!track && timeline.trackIds.length) throw Error('Add or unlock a video track first.');
+      const ok = await edit({ type: 'addClip', assetId: asset.id, trackKind: 'video', trackId: track?.id,
+        start: frameTime(playhead, base.project.settings.fps) }, base);
+      if (ok) setMessage('Animation inserted at the playhead');
+    } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
     finally { setBusy(false); }
   }
   async function history(direction: 'undo' | 'redo') {
@@ -238,7 +266,7 @@ export function Workspace() {
     </header>
     {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss error">×</button></div>}
     {importIssues.length > 0 && <div className="import-issues" role="alert"><button aria-label="Dismiss import errors" onClick={() => setImportIssues([])}>×</button><strong>Some files could not be imported</strong><ul>{importIssues.map((issue, index) => <li key={index}>{issue.file.split('/').pop()}: {issue.message}</li>)}</ul></div>}
-    <div className={`workspace${transcriptOpen ? ' transcript-open' : ''}${shortsOpen ? ' shorts-open' : ''}${historicalOpen ? ' historical-open' : ''}`} ref={grid} style={{ '--left': `${effectiveLeft}px`, '--right': `${rightWidth}px`, '--upper': `${effectiveUpper}px` } as CSSProperties}>
+    <div className={`workspace${transcriptOpen ? ' transcript-open' : ''}${shortsOpen ? ' shorts-open' : ''}${historicalOpen ? ' historical-open' : ''}${animationOpen ? ' animation-open' : ''}`} ref={grid} style={{ '--left': `${effectiveLeft}px`, '--right': `${rightWidth}px`, '--upper': `${effectiveUpper}px` } as CSSProperties}>
       <aside className="panel library" aria-label="Media library">
         <MediaLibrary session={session} selected={selectedAsset} onSelect={id => { setSelectedAsset(id); setSelectedClip(null); setSelectedMarker(null); }} onRelink={() => void relinkMedia()} onImport={() => void importMedia()} onImportRemotion={metadata => importMedia(metadata)} busy={busy}/>
       </aside>
@@ -261,7 +289,7 @@ export function Workspace() {
       {shortsOpen && <><Separator label="Resize shorts" direction="vertical" value={0} min={-80} max={40} onChange={() => undefined}/><ShortsWorkspace session={session} busy={busy} onEdit={edit} onClose={() => setShortsOpen(false)} onMessage={setMessage} onError={setError}/></>}
       {voiceOpen && <><Separator label="Resize voice" direction="vertical" value={0} min={-80} max={40} onChange={() => undefined}/><VoiceStudio session={session} busy={busy} playhead={playhead} onEdit={edit} onRefresh={refresh} onClose={() => setVoiceOpen(false)} onMessage={setMessage} onError={setError}/></>}
       {geographicOpen && <><Separator label="Resize maps" direction="vertical" value={0} min={-80} max={40} onChange={() => undefined}/><GeographicStudio session={session} busy={busy} playhead={playhead} onEdit={edit} onRefresh={refresh} onClose={() => setGeographicOpen(false)} onMessage={setMessage} onError={setError}/></>}
-      {animationOpen && <><Separator label="Resize animation" direction="vertical" value={0} min={-80} max={40} onChange={() => undefined}/><AnimationStudio session={session} busy={busy} playhead={playhead} onEdit={edit} onRefresh={refresh} onClose={() => setAnimationOpen(false)} onMessage={setMessage} onError={setError}/></>}
+      {animationOpen && <><Separator label="Resize animation" direction="vertical" value={0} min={-80} max={40} onChange={() => undefined}/><AnimationStudio key={session?.sessionId} busy={busy || !session} onUse={useAnimation} onClose={() => setAnimationOpen(false)} onMessage={setMessage} onError={setError}/></>}
       {historicalOpen && <><Separator label="Resize historical" direction="vertical" value={0} min={-80} max={40} onChange={() => undefined}/><HistoricalStudio session={session} busy={busy} playhead={playhead} onEdit={edit} onRefresh={refresh} onClose={() => setHistoricalOpen(false)} onMessage={setMessage} onError={setError}/></>}
       <div className="timeline-divider"><Separator label="Resize timeline" direction="horizontal" value={effectiveUpper} min={300} max={maxUpper} onChange={setUpper}/></div>
       <section className="panel timeline" aria-label="Timeline workspace">

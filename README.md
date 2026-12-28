@@ -22,7 +22,7 @@ npm run dev
 
 The explicit Electron installer downloads the pinned desktop binary if npm deferred it. Installation requires network access; project operations work offline. FFprobe is required for media import; FFmpeg is required for thumbnails, timeline preview and export. Linux Mint coreutils supplies `sha256sum` for asynchronous source hashing; util-linux supplies `prlimit` for bounded FFmpeg render workers. FFmpeg and FFprobe come from the system `ffmpeg` package. FFprobe availability is reported asynchronously in the inspector.
 
-If the local GPU path is unavailable, launch with software video:
+Linux uses software video decoding by default to avoid GPU decoder crashes. If the graphics driver also has problems drawing the interface, disable all hardware acceleration with
 
 ```bash
 npm run dev -- --software-video
@@ -46,6 +46,10 @@ npm run test:multirender-desktop
 ```
 
 `npm test` generates tiny real fixtures under a temporary directory and checks all requested media formats, metadata, duplicate handling, missing/unsupported sources, source hashes/mtime, thumbnails and save/reopen. It also checks exact preview frames, VFR timestamps, source offsets, gaps/silence, linked-audio gain, still/segment parity, A/V sync, cancellation and bounded caching, plus timeline insertion, linked edits, locks, overlaps, source ranges, rational timing, undo/redo, schema validation, failed/interrupted saves and stale revisions. Desktop verification launches two real production Electron processes, creates/imports/saves through the UI, verifies native Chromium asset drag/drop, linked pointer move/trim, seek/split/delete, track-lock rejection and button/keyboard undo/redo, then reopens the edited timeline after restart with one deliberately missing fixture, drags all three panel separators, checks minimum window sizing and exercises the sandboxed preload bridge. Only the test process supplies deterministic file chooser answers. Results and screenshot are ignored under `.desktop-test/`; native file-picker interaction still merits manual testing on other desktops.
+
+## Manim animations
+
+Open a project and choose **Animate**. Pick a template, edit its labels, and click **Generate MP4**. When the render finishes, move the playhead to an empty spot and click **Insert at playhead**. See [Animation Studio](docs/ANIMATION.md) for local setup and templates.
 
 ## Local media library
 

@@ -15,6 +15,7 @@
     "build:appimage": "npm run build && electron-builder --linux AppImage",
     "start": "node scripts/start.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:animation-desktop": "env -u ELECTRON_RUN_AS_NODE electron scripts/animation-desktop.cjs",
     "test:desktop": "node scripts/desktop-smoke.mjs",
     "test:preview-desktop": "node scripts/preview-desktop-smoke.mjs",
     "test:export-desktop": "node scripts/export-desktop-smoke.mjs",
@@ -76,6 +77,11 @@
     },
     "artifactName": "ELMA-Studio-${version}-${arch}.${ext}",
     "extraResources": [
+      {
+        "from": "scripts/animation",
+        "to": "scripts/animation",
+        "filter": ["render.py", "templates.py"]
+      },
       {
         "from": "build/THIRD_PARTY_NOTICES.txt",
         "to": "THIRD_PARTY_NOTICES.txt"
